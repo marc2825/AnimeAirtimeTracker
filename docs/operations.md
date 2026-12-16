@@ -97,7 +97,7 @@ Actions logs of a public repository are public: the workflows mask the database 
 ## Monitoring
 
 - `/status`: last success, coverage window, last 12 runs, staleness warning after 48 h.
-- `/api/health`: `200` while the last successful import is at most 48 h old, `503` when older or when the database cannot be read (JSON: `ok`, `lastSuccessAt`, `ageHours`; no internal detail).
+- `/api/health` returns `200` when the last successful import is at most 48 h old and `503` when it is older, missing or the status read fails. Like `/status`, it checks the age at request time. The HTTP response has `Cache-Control: no-store`, but the underlying `getDatasetStatus()` result can be cached. A `200` alone cannot confirm live database connectivity. Check Neon compute state and Vercel logs for read errors when investigating an outage.
 - `monitor.yml` (daily 03:17 UTC): fails when `/api/health` is not `200`, and keeps the scheduled workflows enabled. Set the repository variable `SITE_URL` if the site moves off the Vercel domain.
 - GitHub Actions failure notifications for `ingest.yml`, `monitor.yml`, `backup.yml` and `audit.yml` (sent to the account that last changed their `schedule`; enable "Actions" notifications in GitHub settings). These and `codeql.yml` are kept enabled by the `monitor.yml` keepalive.
 - Every page shows a notice under the header when the data is older than 48 h (same threshold as `/status` and `/api/health`).
@@ -152,6 +152,8 @@ State checked 2026-11-22 (alerts and workflows re-checked 2026-11-24: no open co
 - The jobs that use the owner connection string (`ingest.yml`, `migrate.yml`, `backup.yml`, `db-role.yml`) run in the `production` environment, which only `main` can use; a secret stored there takes precedence over a repository secret of the same name.
 - Audit: no credentials in the git history (all refs, including closed PRs), the current files or sampled Actions logs; the database host is masked in logs; `npm audit` reports 0 vulnerabilities. `.github/backup/backup-cert.pem` is a public certificate; the private key was never committed.
 - Workflows: actions are pinned to commit SHAs (Dependabot's monthly `github-actions` updates bump the pins) and the PostgreSQL service images to a digest (`ci.yml`, `backup.yml`; update both together, Dependabot does not); checkouts use `persist-credentials: false` (no job pushes); top-level permissions are `contents: read`; no `pull_request_target`; PR-triggered jobs receive no secrets; dispatch inputs reach scripts only through `env`. CodeQL (`codeql.yml`, `security-extended`) runs on PRs, `main` and weekly.
+- Keep CodeQL `init` and `analyze` pinned to the same commit. Dependabot groups `github/codeql-action/*` for both version and security updates so a PR can update both steps together.
+- CI pulls the pinned PostgreSQL image from `mirror.gcr.io` on the first attempt to avoid Docker Hub rate limits. If the mirror misses the image, rerun the failed job to pull the same digest from Docker Hub. Backups still use Docker Hub directly.
 - Dependencies: `audit.yml` runs `npm audit --audit-level=high` (direct and indirect, dev included, since the ingest, migration and backup jobs run dev tooling with production secrets) and `npm audit signatures` every Monday and when `package.json`/`package-lock.json` change. Packages Next.js bundles under `next/dist/compiled` are not in the lockfile; they are covered by Next.js's advisories, so keep `next` current (Dependabot).
 - Headers (`next.config.ts`): CSP limited to `'self'` with `frame-ancestors 'none'`, `frame-src 'none'` and `script-src-attr 'none'` (inline event-handler attributes blocked; an E2E test visits the main pages and fails on any CSP violation), HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`. `script-src` keeps `'unsafe-inline'` because the inline RSC payloads differ per request (no hashes) and nonces would give up prerendered shells. The only script not built with the site is Vercel Web Analytics, served from the site's own domain (see Web Analytics).
 - Database: the web uses the `web_readonly` role; previews share it, so a preview cannot write. Fork PRs do not get Vercel environment variables (Git Fork Protection).
@@ -182,7 +184,7 @@ Free-plan limits that apply (checked 2026-11-24 on the providers' pages):
 
 | Limit | Allowance | Use and estimate | What happens at the limit |
 | --- | --- | --- | --- |
-| Neon network transfer (egress) | 5 GB per billing period | ≈ 1.1–1.3 GB/month after 2026-11-24 (was ≈ 6.7–7.3 GB/month) — see the budget below | compute suspended until the next period: site down |
+| Neon network transfer (egress) | 5 GB per billing period | [Limit reached on 2026-12-16](#transfer-monitoring) | compute suspended until the next period: site down |
 | Neon compute | 100 CU-hours per month (scale to zero after 5 min, fixed) | ≈ 1 CU-hour/day observed (2026-11-19 → 24, including the backfill) ≈ 30/month | compute suspended until the next period |
 | Neon storage | 1 GB (logical size) | 390 MB on 2026-11-24; growth ≈ 0.1 GB/year (airings, their `CREATED` revisions, raw payloads) | inserts and updates fail; reads keep working |
 | Vercel Active CPU | 4 hours per month | not readable from the CLI; check Vercel → Usage | Hobby project paused for 30 days, no automatic resume |
@@ -190,16 +192,24 @@ Free-plan limits that apply (checked 2026-11-24 on the providers' pages):
 | Vercel function invocations / edge requests | 1M / 1M per month | far below at current traffic | same |
 | Vercel Runtime Cache (`use cache: remote`) | 1M reads / 200K writes per month, items ≤ 2 MB | not used | cache paused, not the site |
 
-Network transfer budget per month:
+The November 24 estimates projected ≈ 1.1–1.3 GB/month after the changes. Actual usage exceeded this estimate.
 
 | Source | Before 2026-11-24 | After (measured on a copy of production) |
 | --- | --- | --- |
 | `derive` after each scheduled import (5 a day) | 41.7 MB × 150 ≈ 6.3 GB | 4.2 MB when inputs changed, ≈ 0 when not: ≤ 0.63 GB |
 | Imports (rows of the fetched windows, titles) | ≈ 0.1 GB | ≈ 0.1 GB |
 | Monthly backup (`pg_dump` of ≈ 0.28 GB of row text) | ≈ 0.3 GB | ≈ 0.3 GB |
-| Web: database reads on cache misses | 18.3 MB per cold read of the 20 main pages | 3.8 MB; ≈ 0.1–0.3 GB at current traffic |
+| Web: database reads on cache misses | 18.3 MB per cold read of the 20 main pages | 3.8 MB per cold read, ≈ 0.1–0.3 GB at November traffic levels |
 
-Thresholds and next steps if traffic or data grow: the web is the part that scales with visitors. About 240 KB of database reads per uncached page view were observed before the change (≈ 50 KB after, on average); with ≈ 3.5 GB of the allowance left for the web, that is roughly 70,000 uncached page views a month. If the Neon usage (`neon projects get` → `data_transfer_bytes`, or Neon → Usage) passes 3 GB in a period: (1) raise the `dataset` revalidate from 15 to 30–60 minutes (fewer refills and fewer compute wake-ups; data changes only at the 5 daily imports); (2) put small, hot entries (tracked channels, dataset status) in `use cache: remote`; (3) aggregate the per-season stats in SQL too (`/stats` still reads 0.7–1.5 MB per refill). Run manual backups or copies early in a billing period, not near its end.
+### Transfer monitoring
+
+Neon reached its 5 GB transfer limit on 2026-12-16. The relative contributions of web reads, ingestion and backups are unknown. The `dataset` profile in `next.config.ts` raises `revalidate` from 900 to 3,600 seconds (15 to 60 minutes), keeping `stale` at 300 seconds and `expire` at 86,400 seconds. This can reduce repeated reads on warm instances. Savings remain unverified until measured in production.
+
+1. After deployment, record the baseline **network transfer (egress)** in Neon Console → project → Usage. For seven days, record the increase in MB at the same time each day. If the billing period resets, add the usage on both sides of the reset for that day.
+2. On days with large increases, compare the timing with GitHub Actions → Ingest and Backup run times and Vercel web traffic in Logs or Analytics. Use the same time zone for all three.
+3. Divide the week's total increase by seven. Aim for **≤ 130 MB/day** (about 4 GB/month). If the average exceeds this and web reads appear to be a major contributor, next consider aggregating `/stats` in SQL to return fewer rows (previously measured at 0.7–1.5 MB per refill).
+
+Run manual backups or copies early in a billing period. To restore the earlier refresh interval, set `dataset.revalidate` back to `900` and redeploy.
 
 Any plan change, billing setting or production setting is the owner's decision. Commercial use (ads, affiliate links) is not allowed on Vercel Hobby.
 
@@ -224,7 +234,7 @@ The site is read-only and serves the last good data, so most incidents are about
 | Symptom | Check | Action |
 | --- | --- | --- |
 | Whole site down (5xx, timeouts) | Vercel dashboard → Deployments / status page; `curl -I` the site | Redeploy the last good deployment (Vercel → Deployments → Promote). If Vercel itself is down, wait. |
-| Pages say "読み込めませんでした", `/api/health` → `503` with `database unavailable` | Neon console: compute state, Free-plan usage (CU-hours, storage), status page | Quota exhausted: wait for the monthly reset or ask the owner about a paid plan. Endpoint suspended/outage: wait; the data cache keeps recently viewed pages for up to a day. |
+| Pages say "読み込めませんでした" or `/api/health` returns `503` with `database unavailable` | Check Neon compute state, Free-plan usage (transfer, CU-hours, storage) and the status page. | For an exhausted transfer or compute allowance, wait for the monthly reset or ask the owner about a paid plan. During an outage, cached reads can still succeed until the next cache miss. |
 | Stale-data notice on every page, `/api/health` → `503` with an old `lastSuccessAt` | Actions → Ingest: last runs; `/status` | A failed run: open its log (the DB host is masked). Source API change or rate limiting: see docs/data-pipeline.md, pause with `INGEST_ENABLED`. Scheduled workflows disabled: run `monitor.yml` manually (it re-enables them). Once fixed, run Ingest → `update` manually. |
 | Ingest fails with pending migrations | Actions → Migrate | Run Migrate manually (owner approval for production schema changes). |
 | Wrong or missing airings reported | The source page (しょぼいカレンダー) | Source error: the source is edited there; site error: `data/overrides.json` with evidence, then `derive`. |
@@ -236,7 +246,7 @@ After an incident, note what happened and the fix in the PR or Issue that resolv
 
 Measured 2026-11-22 against a full local copy (production build, PostgreSQL 18 on the same machine, 326,151 airings): uncached renders of the heaviest pages (`/`, `/stats` for all channels, `/slots`, `/sitemap.xml`) took ≤ 0.5 s, others ≤ 0.15 s; cached repeats 0.01–0.04 s, except `/slots` (0.16 s, a 4.7 MB page). Production runs further from the database (Vercel `sin1` ↔ Neon Singapore, Free compute), so expect a few times more on a cold cache.
 
-Safeguards in code (docs/architecture.md → Rendering and caching): input bounds (search text 80 characters with whitespace collapsed, so equivalent queries share one cache entry; search pages ≤ 100, i.e. 3,000 results, later pages answer with a notice and no query; validated slugs), 15 s statement timeout on web queries, a 15-minute data cache per instance, `/slots` rendered once per filter, real 404s for impossible URLs before any rendering.
+Safeguards in code (docs/architecture.md → Rendering and caching): input bounds (search text 80 characters with whitespace collapsed, so equivalent queries share one cache entry; search pages ≤ 100, i.e. 3,000 results, later pages answer with a notice and no query; validated slugs), 15 s statement timeout on web queries, a 60-minute revalidation interval per instance, `/slots` rendered once per filter, real 404s for impossible URLs before any rendering.
 
 Not measured: concurrent load against production (it would use up the shared Free-plan resources; do not run load tests against production). If abusive traffic appears, the owner can add a rate-limiting rule in Vercel's Firewall for `/search` and `/stats`.
 

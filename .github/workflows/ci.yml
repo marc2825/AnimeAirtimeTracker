@@ -44,7 +44,8 @@ jobs:
     services:
       postgres:
         # Pinned by digest like backup.yml (Dependabot does not update service images); update both together.
-        image: postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
+        # Avoid Docker Hub rate limits on hosted runners. Retry against the origin if the mirror evicts the image.
+        image: ${{ github.run_attempt == '1' && 'mirror.gcr.io/library' || 'docker.io/library' }}/postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

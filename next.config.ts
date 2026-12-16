@@ -45,7 +45,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Dataset changes only when the ingest job runs (a few times per day).
   cacheLife: {
-    dataset: { stale: 300, revalidate: 900, expire: 86_400 }
+    dataset: { stale: 300, revalidate: 3_600, expire: 86_400 }
   },
   serverExternalPackages: ["pg"],
   // Pages that read data stream their metadata into <body> for most visitors. Search engines document <head> as
