@@ -13,7 +13,11 @@ export const ROBOTS_DISALLOW = ["/*?", "/api/"];
 export default function robots(): MetadataRoute.Robots {
   const base = siteUrl();
   return {
-    rules: [{ userAgent: "*", allow: "/", disallow: ROBOTS_DISALLOW }],
+    rules: [
+      { userAgent: "*", allow: "/", disallow: ROBOTS_DISALLOW },
+      // Temporary crawl pause. Applebot-Extended controls training, not crawling.
+      ...(process.env.ALLOW_APPLEBOT === "true" ? [] : [{ userAgent: "Applebot", disallow: "/" }])
+    ],
     sitemap: new URL("/sitemap.xml", base).toString(),
     host: base.origin
   };

@@ -171,6 +171,14 @@ Options for later (owner decisions):
 
 ## Usage and limits
 
+### Temporary Applebot pause
+
+The default build of `app/robots.ts` asks only Applebot to stop crawling. This can delay discovery in Apple search products. [Applebot-Extended](https://support.apple.com/en-us/119829) controls training use and does not crawl. Other crawlers retain the query-string and `/api/` exclusions.
+
+1. After deployment check `/robots.txt` on the production host. Allow for crawler caching and previously queued requests. Track requests and CPU separately in matching 12-hour windows. A user agent alone cannot establish identity or CPU attribution.
+2. If exhaustion is imminent and traffic persists, the owner can temporarily add a [Vercel Firewall custom rule](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules) within the free allowance. Scope it to the production host, User-Agent containing `Applebot/` and paths starting with `/titles/` or `/slots/`. Check the matches before selecting Deny. Leave robots.txt, assets and other bots reachable. Remove the rule as soon as the crawler backs off.
+3. After seven days below 2 projected CPU hours/month (under 120 s/day for a 30-day period) and 130 MB/day Neon egress, check that the remaining cycle budget can cover a trial. Set `ALLOW_APPLEBOT=true` at build time and redeploy. Verify only the wildcard rules remain. Compare the next 12 hours with the same hours before release. Remove the variable and redeploy if the pace threatens 4 hours/month or the remaining allowance.
+
 Both providers are on free plans (see Deployment for the figures known at setup); confirm current limits on their pricing pages before relying on a number.
 
 | Where | What to watch | Where to see it | Notification |
