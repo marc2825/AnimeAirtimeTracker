@@ -567,6 +567,8 @@ test("the implicit-slot analysis is marked as an experiment and honest without s
 
 test("title pages state the studio and publisher from the source, or that none is stated", async ({ page }) => {
   await page.goto("/titles/8053");
+  await expect(page.locator("#history th:nth-child(4)").first()).toHaveText(snapshot ? "サブタイトル" : "サブタイトル・備考");
+  if (snapshot) await expect(page.locator("[data-source-comment]")).toHaveCount(0);
   const facts = page.getByRole("complementary", { name: "作品データ" });
   await expect(facts).toContainText("アニメーション制作（出典）");
   await expect(facts).toContainText("サテライト");

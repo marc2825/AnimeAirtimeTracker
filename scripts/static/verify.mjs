@@ -89,8 +89,20 @@ async function visit(path, host, width, colorScheme, capture, mobile) {
   await page.waitForFunction(() => !document.querySelector('main[aria-busy], main [role="status"][aria-live="polite"] noscript') &&
     !document.querySelector('main')?.innerText.includes("指定条件で読み込み中"));
   await page.evaluate(() => document.fonts.ready);
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate(isSnapshot => {
     const main = document.querySelector("main");
+    // Compare the common fields, preserving all other text, links and table cells.
+    const notes = main.querySelectorAll("[data-source-comment], #members tr > :nth-child(4), #members details");
+    const headers = main.querySelectorAll("#history th:nth-child(4)");
+    if (isSnapshot) {
+      if (notes.length || [...headers].some(h => h.textContent !== "サブタイトル")) throw Error("Unexpected source notes");
+    } else {
+      notes.forEach(node => node.remove());
+      headers.forEach(h => {
+        if (h.textContent !== "サブタイトル・備考") throw Error("Unexpected history column");
+        h.textContent = "サブタイトル";
+      });
+    }
     const entries = [...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")];
     return {
       title: document.title,
@@ -105,7 +117,7 @@ async function visit(path, host, width, colorScheme, capture, mobile) {
       requests: entries.length, fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime,
       ready: Math.max(...entries.map(e => e.responseEnd)), overflow: document.documentElement.scrollWidth > innerWidth + 1
     };
-  });
+  }, host === origin);
   if (result.overflow || errors.length || !result.body || await page.locator("main [role=alert]").count()) findings.push({ path, host, width, errors, overflow: result.overflow });
   const heap = (await cdp.send("Performance.getMetrics")).metrics.find(m => m.name === "JSHeapUsedSize").value;
   if (mobile) console.log(JSON.stringify({ path, host, bytes: result.bytes, encoded: result.encoded, requests: result.requests, heap, fcp: result.fcp, ready: result.ready }));

@@ -78,6 +78,7 @@ async function SlotContent({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const slot = await readSlot(slug);
   if (!slot) notFound();
+  const showEvidence = process.env.STATIC_SITE !== "true";
   // Hit rates for the experimental candidates; without them the candidates are not shown.
   const creditSummary = slot.credits ? await getCreditSummary().catch(() => null) : null;
 
@@ -202,7 +203,7 @@ async function SlotContent({ params }: { params: Promise<{ slug: string }> }) {
       </Section>
 
       <Section id="members" title="所属作品" description="新しい順"
-        details="根拠が出典記載の場合は、しょぼいカレンダーの作品備考の該当行を引用しています。">
+        details={showEvidence ? "根拠が出典記載の場合は、しょぼいカレンダーの作品備考の該当行を引用しています。" : null}>
         <div className={styles.tableWrap} role="region" aria-label="所属作品" tabIndex={0}>
           <table className={styles.memberTable}>
             <thead>
@@ -210,7 +211,7 @@ async function SlotContent({ params }: { params: Promise<{ slug: string }> }) {
                 <th scope="col">作品</th>
                 <th scope="col">初クール</th>
                 <th scope="col">判定</th>
-                <th scope="col">根拠</th>
+                {showEvidence ? <th scope="col">根拠</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -225,7 +226,7 @@ async function SlotContent({ params }: { params: Promise<{ slug: string }> }) {
                   <td>
                     {member.method === "SOURCE_COMMENT" ? (member.confidence === "HIGH" ? "出典記載" : "出典記載（再放送時）") : member.method === "MANUAL" ? "手動補正" : "時刻位置"}
                   </td>
-                  <td className={styles.evidenceCell}>{member.evidence ?? "—"}</td>
+                  {showEvidence ? <td className={styles.evidenceCell}>{member.evidence ?? "—"}</td> : null}
                 </tr>
               ))}
             </tbody>

@@ -10,6 +10,7 @@ import styles from "./title.module.css";
 
 // Keep the entire table in server-rendered HTML but send rows, not hundreds of element trees, in Flight.
 export function History({ groups }: { groups: { slug: string; name: string; broadcasts: TitleBroadcastRow[] }[] }) {
+  const showComments = process.env.STATIC_SITE !== "true";
   return (
     <div className={styles.histories}>
       {groups.map((group, index) => (
@@ -30,7 +31,7 @@ export function History({ groups }: { groups: { slug: string; name: string; broa
                   <th scope="col">放送日</th>
                   <th scope="col">時刻</th>
                   <th scope="col">話数</th>
-                  <th scope="col">サブタイトル・備考</th>
+                  <th scope="col">{showComments ? "サブタイトル・備考" : "サブタイトル"}</th>
                   <th scope="col">区分</th>
                 </tr>
               </thead>
@@ -47,7 +48,7 @@ export function History({ groups }: { groups: { slug: string; name: string; broa
                       <div className={styles.subtitleCell}>
                         {b.subtitle ? <span>「{b.subtitle}」</span> : null}
                         {/* Syoboi prefixes notable notes with "!" */}
-                        {b.comment ? <span className={styles.comment}>{b.comment.replace(/^!+\s*/, "")}</span> : null}
+                        {showComments && b.comment ? <span className={styles.comment} data-source-comment="">{b.comment.replace(/^!+\s*/, "")}</span> : null}
                       </div>
                     </td>
                     <td>
