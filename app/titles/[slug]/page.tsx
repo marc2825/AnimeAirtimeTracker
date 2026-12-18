@@ -159,8 +159,8 @@ async function TitleContent({ params }: { params: Promise<{ slug: string }> }) {
                       </Link>
                       {slot.channelShortName ? <span className="muted">{slot.channelShortName}</span> : null}
                     </div>
-                    {slot.evidence ? (
-                      <p className={styles.evidence}>
+                    {process.env.STATIC_SITE !== "true" && slot.evidence ? (
+                      <p className={styles.evidence} data-source-comment="">
                         出典の記載: <q className={styles.quote}>{slot.evidence}</q>
                         {slot.confidence !== "HIGH" ? "（再放送時の記載）" : null}
                       </p>
