@@ -7,12 +7,12 @@ import { FIRST_SEASON, REGION_KEYS, TRACKED_CHANNELS } from "@/domain/coverage";
 import { currentSeason, seasonId, seasonOrdinal, seasonsBetween, shiftSeason } from "@/domain/season";
 import { publishedSeasons } from "@/lib/route-guards";
 import { addDays, animeDayRange, currentAnimeDate } from "@/domain/time";
-import { securityHeaders } from "@/lib/security-headers";
 import { SITEMAP_FILES } from "@/lib/sitemap";
 import { db } from "@/server/db";
 import { publicRows } from "@/server/static-data";
 import { sitemapIndexResponse, sitemapResponse } from "@/server/sitemaps";
 import { comparison, FORMAT, type Comparison, type Index } from "@/static/format";
+import { staticHeaders } from "@/static/headers";
 import * as home from "../../app/page";
 import * as about from "../../app/about/page";
 import * as privacy from "../../app/privacy/page";
@@ -84,10 +84,7 @@ async function publish(client: pg.Client, assets: Assets) {
   const render = (route: string, page: Page, inputs: unknown, data: Parameters<typeof documentFor>[3] = {}) =>
     release.page(route, key(assets.version, inputs, data), () => documentFor(page, route, assets, data));
   await release.copyAssets(assets.assets);
-  await release.write("_headers", ["/*", ...securityHeaders.map(({ key, value }) => `  ${key}: ${value}`),
-    "/api/live", "  Content-Type: application/json; charset=utf-8", "  Cache-Control: public, max-age=60",
-    "/assets/*", "  Cache-Control: public, max-age=31536000, immutable",
-    "/data/*", "  Cache-Control: public, max-age=31536000, immutable", ""].join("\n"));
+  await release.write("_headers", staticHeaders());
   await release.write("robots.txt", ["User-agent: *", "Allow: /", ...ROBOTS_DISALLOW.map((v) => "Disallow: " + v),
     "Disallow: /data/", "", "Sitemap: " + process.env.SITE_URL + "/sitemap.xml", "Host: " + process.env.SITE_URL, ""].join("\n"));
   await release.write("sitemap.xml", await (await sitemapIndexResponse()).text());
