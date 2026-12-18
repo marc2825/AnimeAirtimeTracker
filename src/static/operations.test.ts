@@ -63,8 +63,11 @@ describe("production deployment and monitoring", () => {
     expect(config.outputDirectory).toBe("redirect-output");
     const oldHost = [{ type: "host", value: "anime-airtime-tracker.vercel.app" }];
     const destination = "https://anime-airtime-tracker.marckono2825-033.workers.dev/";
+    // Vercel matches sources strictly, so the catch-all misses a trailing slash. The former Next.js site
+    // redirected /x/ to /x; strip it here in the same single hop, before the catch-all.
     expect(config.redirects).toEqual([
       { source: "/", has: oldHost, destination, statusCode: 301 },
+      { source: "/:path+/", has: oldHost, destination: destination + ":path+", statusCode: 301 },
       { source: "/:path*", has: oldHost, destination: destination + ":path*", statusCode: 301 }
     ]);
   });
