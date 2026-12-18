@@ -338,6 +338,25 @@ test("security headers are sent", async ({ request }) => {
   expect(headers["content-security-policy"]).not.toContain("unsafe-eval");
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["x-powered-by"]).toBeUndefined();
+  expect(headers["permissions-policy"]).not.toContain("browsing-topics");
+  // Pages, data and text files name their charset instead of relying on <meta charset> alone.
+  expect(headers["content-type"]).toBe("text/html; charset=utf-8");
+  if (snapshot) {
+    const home = (await (await request.get("/")).text()).match(/data-home="([^"]+)"/)?.[1];
+    expect(home).toBeTruthy();
+    const types: Record<string, string> = {
+      "/": "text/html; charset=utf-8",
+      "/titles/8053": "text/html; charset=utf-8",
+      "/titles/9999999": "text/html; charset=utf-8",
+      [home!]: "application/json; charset=utf-8",
+      "/sitemap.xml": "application/xml; charset=utf-8",
+      "/robots.txt": "text/plain; charset=utf-8"
+    };
+    for (const [path, type] of Object.entries(types)) {
+      expect((await request.get(path)).headers()["content-type"], path).toBe(type);
+    }
+    expect((await request.get("/apple-icon.png")).headers()["content-type"]).toBe("image/png");
+  }
 });
 
 test("no page breaks the content security policy", async ({ page }) => {
