@@ -8,6 +8,7 @@ import { SegmentedLinks } from "@/components/ui/controls";
 import { EmptyState, Notice, PageHeader, SkeletonBlock, WeekdayChip } from "@/components/ui/primitives";
 import { REGIONS, REGION_KEYS, SOURCE_COMPLETE_FROM_YEAR, SPARSE_SOURCE_NOTE, parseRegionKey } from "@/domain/coverage";
 import { formatSeason, parseSeasonId, seasonId, seasonOrdinal, shiftSeason } from "@/domain/season";
+import { publishedSeasons } from "@/lib/route-guards";
 import { WEEKDAY_LABELS, formatAnimeMinute } from "@/domain/time";
 import { formatDateShort } from "@/lib/format";
 import { buildHref, flattenParams, single, type RawSearchParams } from "@/lib/search-params";
@@ -53,7 +54,7 @@ const SeasonContent = queryView(async function SeasonContent({ params, searchPar
   } catch {
     return <Notice tone="danger" title="新作を読み込めませんでした">時間をおいて再読み込みしてください。</Notice>;
   }
-  const coveredSet = new Set(covered);
+  const coveredSet = new Set(publishedSeasons(covered));
   const neighbours = [
     { season: shiftSeason(season, -1), label: "前のクール" },
     { season: shiftSeason(season, 1), label: "次のクール" }

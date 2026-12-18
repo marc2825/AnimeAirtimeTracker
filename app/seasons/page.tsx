@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { EmptyState, Notice, PageHeader, SkeletonBlock } from "@/components/ui/primitives";
 import { SOURCE_COMPLETE_FROM_YEAR, SPARSE_SOURCE_NOTE } from "@/domain/coverage";
 import { QUARTER_LABELS, currentSeason, seasonFromOrdinal, seasonId, seasonOrdinal } from "@/domain/season";
+import { publishedSeasons } from "@/lib/route-guards";
 import { getPremiereCounts } from "@/server/queries/seasons";
 import { getCoveredSeasonOrdinals } from "@/server/queries/status";
 
@@ -37,8 +38,9 @@ async function SeasonsContent() {
   } catch {
     return <Notice tone="danger" title="クールを読み込めませんでした">時間をおいて再読み込みしてください。</Notice>;
   }
-  const now = seasonOrdinal(currentSeason());
-  const shown = covered.filter((ordinal) => ordinal <= now + 1);
+  const instant = new Date();
+  const now = seasonOrdinal(currentSeason(instant));
+  const shown = publishedSeasons(covered, instant);
   if (shown.length === 0) return <EmptyState title="取得済みのクールがまだありません" />;
   const years = [...new Set(shown.map((ordinal) => Math.floor(ordinal / 10)))].sort((a, b) => b - a);
 

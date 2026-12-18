@@ -125,6 +125,14 @@ try {
       const after = await visit(path, origin, ...args);
       if (compare) {
         const before = await visit(path, baseline, ...args);
+        if (path === "/status") {
+          // Only the snapshot can omit failed attempts that never made it to publication.
+          const liveLead = "実際の取得履歴（停止や失敗もそのまま表示）";
+          const snapshotLead = "公開時点の取得履歴です。公開に至らなかった更新の失敗は表示されません。";
+          assert.ok(before.body.includes(liveLead) && after.body.includes(snapshotLead));
+          assert.equal(after.body, before.body.replace(liveLead, snapshotLead));
+          before.body = before.body.replace(liveLead, snapshotLead);
+        }
         const diff = ["title","canonical","description","og","json","body","rows","links"].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
         if (diff.length) {
           console.log("difference", path, width, theme, diff);

@@ -24,12 +24,19 @@ function segment(raw: string): string | null {
   }
 }
 
+function inSeasonRange(ordinal: number, now: Date) {
+  return ordinal >= seasonOrdinal(FIRST_SEASON) && ordinal <= seasonOrdinal(shiftSeason(currentSeason(now), 1));
+}
+
+/** A station may announce broadcasts beyond the last season page we publish. */
+export function publishedSeasons(covered: readonly number[], now = new Date()) {
+  return covered.filter(ordinal => inSeasonRange(ordinal, now));
+}
+
 /** Seasons the site can hold: from the first backfilled season to the next one (schedules are published ahead). */
 export function isSeasonInScope(value: string, now: Date = new Date()): boolean {
   const season = parseSeasonId(value);
-  if (!season) return false;
-  const ordinal = seasonOrdinal(season);
-  return ordinal >= seasonOrdinal(FIRST_SEASON) && ordinal <= seasonOrdinal(shiftSeason(currentSeason(now), 1));
+  return season !== null && inSeasonRange(seasonOrdinal(season), now);
 }
 
 /** `false` when the URL alone shows that the page cannot exist. Unknown paths are left to the router. */

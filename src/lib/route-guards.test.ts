@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isSeasonInScope, routeExists } from "./route-guards";
+import { isSeasonInScope, publishedSeasons, routeExists } from "./route-guards";
 
 const NOW = new Date("2026-11-22T03:00:00Z"); // 2026 autumn
 
@@ -25,6 +25,18 @@ describe("routeExists", () => {
     expect(routeExists("/seasons/1999-autumn", NOW)).toBe(false);
     expect(routeExists("/seasons/2026-xyz", NOW)).toBe(false);
     expect(isSeasonInScope("2026-autumn", NOW)).toBe(true);
+  });
+
+  it("limits navigation to published seasons across the 05:00 JST new-year boundary", () => {
+    // A spring programme can be announced while the site is still in autumn.
+    const covered = [19994, 20264, 20271, 20272, 20273];
+    const before = new Date("2026-12-31T19:59:59Z");
+    const after = new Date("2026-12-31T20:00:00Z");
+    expect(publishedSeasons(covered, before)).toEqual([20264, 20271]);
+    expect(publishedSeasons(covered, after)).toEqual([20264, 20271, 20272]);
+    expect(publishedSeasons([20264, 20272], before)).toEqual([20264]);
+    expect(routeExists("/seasons/2027-spring", before)).toBe(false);
+    expect(routeExists("/seasons/2027-spring", after)).toBe(true);
   });
 
   it("knows the published analyses", () => {

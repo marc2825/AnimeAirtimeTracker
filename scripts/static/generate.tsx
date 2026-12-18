@@ -5,6 +5,7 @@ import { latestOrdinal, stripStartOrdinal } from "@/components/slots/SlotCard";
 import { isDataStale } from "@/domain/freshness";
 import { FIRST_SEASON, REGION_KEYS, TRACKED_CHANNELS } from "@/domain/coverage";
 import { currentSeason, seasonId, seasonOrdinal, seasonsBetween, shiftSeason } from "@/domain/season";
+import { publishedSeasons } from "@/lib/route-guards";
 import { addDays, animeDayRange, currentAnimeDate } from "@/domain/time";
 import { securityHeaders } from "@/lib/security-headers";
 import { SITEMAP_FILES } from "@/lib/sitemap";
@@ -148,10 +149,12 @@ async function publish(client: pg.Client, assets: Assets) {
     await render("/channels/" + segment(row.slug), channel, [history, latest, covered, tracked, index.lastSuccessAt,
       summaries.filter((slot) => slot.channel?.slug === row.slug), index.titles]);
   }
-  // A correction in one season must not invalidate the other hundred season pages.
+  // Include the publication boundary in the page input so previously announced
+  // later seasons become navigable at rollover even if the underlying rows don't change.
+  const seasonPages = publishedSeasons(covered);
   for (const cour of courList) {
     const premieres = await Promise.all([null, ...REGION_KEYS].map(async (region) => [region ?? "all", await q.getSeasonPremieres(cour, region)]));
-    const path = await release.data({ format: FORMAT, covered, premieres: Object.fromEntries(premieres) });
+    const path = await release.data({ format: FORMAT, covered: seasonPages, premieres: Object.fromEntries(premieres) });
     await render("/seasons/" + seasonId(cour), season, null, { index: path });
   }
   await batches(titles, async ({ slug }) => {
