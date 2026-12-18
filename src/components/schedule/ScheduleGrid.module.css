@@ -252,7 +252,7 @@
   padding: 0 0.35rem;
   border-radius: var(--radius-xs);
   background: var(--color-new);
-  color: #fff;
+  color: var(--color-ink-inverse);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   font-weight: var(--weight-bold);

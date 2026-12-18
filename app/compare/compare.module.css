@@ -1,5 +1,7 @@
+/* One column that never grows past the viewport: wide tables scroll inside .tableWrap instead of the page. */
 .layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
