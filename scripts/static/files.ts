@@ -90,7 +90,7 @@ export class Release {
       return;
     }
     const html = await render();
-    if (!html.includes("<main") || !html.includes("</html>") || /role="alert"|<template id="B:|hidden id="S:|<!--\$!|読み込めませんでした|読み取れませんでした|取得できませんでした/.test(html)) {
+    if (!html.includes("<main") || !html.includes("</html>") || /role="alert"|<template id="B:|hidden id="S:|<!--\$!|data-render-error=/.test(html)) {
       throw new Error(`Incomplete page: ${route}`);
     }
     await this.write(file, html);
@@ -145,6 +145,12 @@ export class Release {
   }
 
   async copyAssets(assets: string) {
+    const png = await readFile("app/apple-icon.png");
+    const ico = Buffer.from([0, 0, 1, 0, 1, 0, png.readUInt32BE(16), png.readUInt32BE(20), 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 22, 0, 0, 0]);
+    ico.writeUInt32LE(png.length, 14);
+    await this.write("favicon.ico", Buffer.concat([ico, png]));
+    await this.write("apple-touch-icon.png", png);
+    await this.write("apple-touch-icon-precomposed.png", png);
     await cp(assets, resolve(this.root, "assets"), { recursive: true });
     for (const file of ["apple-icon.png", "icon.svg", "opengraph-image.png", "twitter-image.png"]) {
       await cp("app/" + file, resolve(this.root, file));

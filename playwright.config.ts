@@ -35,7 +35,7 @@ export default defineConfig({
   webServer: {
     // Requires `npm run build` first (CI does this). Uses the production server, not dev.
     command: snapshot
-      ? `npx tsx scripts/static/fixture.ts && npx wrangler dev --local --ip 127.0.0.1 --port ${PORT} --assets .artifacts/static-fixture/current/public --show-interactive-dev-session=false`
+      ? `npx tsx scripts/static/fixture.ts && AAT_WRANGLER_MODE=local npx wrangler dev --local --ip 127.0.0.1 --port ${PORT} --assets .artifacts/static-fixture/current/public --show-interactive-dev-session=false`
       : `npx next start --port ${PORT}`,
     // The server starts before globalSetup seeds the database. Poll a route that reads no data, so the
     // cached dataset status (rendered in every page footer) is not filled from the pre-seed database.

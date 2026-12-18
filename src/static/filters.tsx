@@ -11,12 +11,12 @@ const views = { "/search": Search, "/stats": Stats, "/slots": Slots, "/schedule"
   "/compare/channels": CompareChannels, "/compare/slots": CompareSlots };
 
 export function filteredPage(path: string, query: URLSearchParams) {
-  const raw: RawSearchParams = Object.create(null);
+  const raw = new Map<string, RawSearchParams[string]>();
   for (const key of new Set(query.keys())) {
     const values = query.getAll(key);
-    raw[key] = values.length === 1 ? values[0] : values;
+    raw.set(key, values.length === 1 ? values[0] : values);
   }
-  const searchParams = Promise.resolve(raw);
+  const searchParams = Promise.resolve(Object.fromEntries(raw));
   if (path.startsWith("/seasons/")) return <Season params={Promise.resolve({ season: path.slice(9) })} searchParams={searchParams} />;
   const Page = views[path as keyof typeof views];
   return <Page params={Promise.resolve({})} searchParams={searchParams} />;

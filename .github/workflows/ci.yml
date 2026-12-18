@@ -48,6 +48,7 @@ jobs:
         image: ${{ github.run_attempt == '1' && 'mirror.gcr.io/library' || 'docker.io/library' }}/postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
         env:
           POSTGRES_USER: postgres
+          POSTGRES_INITDB_ARGS: "--locale-provider=builtin --locale=C.UTF-8"
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: anime_airtime_tracker_test
         ports: ["5432:5432"]

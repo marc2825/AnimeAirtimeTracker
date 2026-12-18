@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "anime-airtime-tracker-preview",
+  "build": { "command": "node scripts/static/target.mjs production" },
+  "workers_dev": true,
+  "preview_urls": false,
   "main": "src/static/worker.ts",
   "compatibility_date": "2026-12-01",
   "assets": {

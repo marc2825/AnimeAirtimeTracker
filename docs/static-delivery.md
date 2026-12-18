@@ -37,11 +37,12 @@ flowchart TD
   C[既存のIngestスケジュール] --> P[Actions の PostgreSQL 18]
   B[(非公開R2 current.v1)] -->|復号・復元・全表照合| P
   S[しょぼいカレンダー公式API] -->|既存の直列取得だけ| P
-  P --> G[公開列の抽出・差分レンダリング・検査]
-  G --> V[別DBに復元して件数照合]
+  P --> V[別DBに復元して全表と履歴を照合]
   V -->|暗号化・世代保存・条件付きPUT| B
-  V -->|月次に別鍵で暗号化| M[GitHub Artifact]
-  B -->|保存成功後のみ| W[Workers Static Assets 一括配備]
+  P -->|復元検証済みの当月初回を別鍵で暗号化| M[GitHub Artifact]
+  B -->|保存成功後| G[公開列の抽出・差分レンダリング・検査]
+  G --> W[Workers Static Assets 一括配備]
+  W -->|成功後| S2[(非公開R2 site.v1)]
   U[閲覧者・検索Bot] -->|HTMLと必要なファイル| W
   W -->|該当ファイルなし| H[Worker 404 または health]
 ```
@@ -50,7 +51,7 @@ flowchart TD
 - `scripts/static/generate.tsx` が作品、放送枠、局、クール、統計、分析、比較、固定ページの標準条件とサイトマップを生成。SSRの一時表示を排除し、本文、canonical、JSON-LD、OGP、広告なしのプライバシー表示をHTMLで返す。クローラーも同じHTMLを受け取る。検索条件には標準URLをcanonicalにし、従来のクエリURL・APIと配信用データを robots で除外。Applebot 全面停止は静的版には適用しない。
 - `src/static/reader.ts` は週別JSONを必要な週だけ開き、チャンネルIDから地域・系列を絞る。地域別の重複ファイルは作らない。作品検索は読み順・表記順・各放送位置の件数などを保持する索引、放送検索は集約件数から該当ページのクールだけを特定する。統計・比較には版を固定した週別データと事前集計を使う。サブタイトルは放送固有→話数別の順。クールの新作は地域別に事前集計。既存と同じ GET パラメーターを使い、条件適用にはJavaScriptが必要。ページ遷移は通常のリンクを使う。
 - JST 05時切替、24〜28時台、再放送判定、集計の単位は既存のドメイン規則に従う。PostgreSQL接続はUTC固定。作品の次回は端末時刻から再計算し、`/api/live` は生成日のアニメ日から3日分の重複放送を含む静的JSON。トップの新作は別途関東・再放送除外。48時間超で警告とヘルス503。収録窓を超えたトップでは更新待ちを表示し、予定変更の保証はしない。長く開いた番組表は再読込で日付と最新世代を取り直す。
-- 更新は現行の `LastUpdate`、安全マージン、直近再取得、字幕補完、履歴、推定枠を使う。データ形式は `FORMAT`、保存形式は `AAT1` と `current.v1`。非互換変更では形式番号を上げ、移行読取と旧版復元試験を先に用意。日付、ビルド、全対象表の行数と行ハッシュ集計、公開状況が一致すれば既存ファイルのSHA-256だけを確認。更新時も詳細データの読み出しと集約はローカルで全件行い、ページ別の入力ハッシュが一致するHTMLをハードリンクで再利用する。取得だけ成功しても更新日時や履歴を表示するページは更新対象。コード・スタイル変更は安全側で全件無効化する。
+- 更新は現行の `LastUpdate`、安全マージン、直近再取得、字幕補完、履歴、推定枠を使う。データ形式は `FORMAT`、保存形式は `AAT2` のDB正本 `current.v1` と再生成可能な `site.v1`。未公開のAAT1試作は旧コミットで隔離復元し、新規バケットへ再投入する。非互換変更では形式番号を上げ、移行読取と旧版復元試験を先に用意。日付、ビルド、全対象表の行数と行ハッシュ集計、公開状況が一致すれば既存ファイルのSHA-256だけを確認。更新時も詳細データの読み出しと集約はローカルで全件行い、ページ別の入力ハッシュが一致するHTMLをハードリンクで再利用する。取得だけ成功しても更新日時や履歴を表示するページは更新対象。コード・スタイル変更は安全側で全件無効化する。
 - 新規ディレクトリに現存URLだけを書き、前世代のハッシュ付き依存ファイルを1世代保持する。リンク、ファイル数、単体容量、欠落・エラー画面を検査し、成功時だけ `out/current` を同一ファイルシステムのrenameで交換。`out/current/public` だけが配信対象。WranglerはWorkerと資産を[単一バージョンで100%に配備](https://developers.cloudflare.com/workers/versions-and-deployments/)。拠点間の伝播は瞬時とは限らない。版別URLにより旧JSONを新HTMLと混ぜず、古すぎるリンクは再読込を促す。緊急の取り下げでは旧世代の依存ファイルも含まないクリーンな再生成とキャッシュ処理が必要。
 
 ## 課金の境界と費用試算
@@ -61,7 +62,7 @@ flowchart TD
 | --- | --- |
 | [Workers 料金](https://developers.cloudflare.com/workers/platform/pricing/)・[制限](https://developers.cloudflare.com/workers/platform/limits/) | [資産優先](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)で一致する静的資産は無料・回数無制限。**Workers Caching を有効にすると静的資産も課金対象になり得るため無効のままにする**。Free 動的10万回/日、CPU 10 ms/回、メモリ128 MB、資産2万ファイル/版、単体25 MiB。Paid は月最低 $5、資産10万、月1千万回・CPU 3千万 ms込み、以後100万回ごと $0.30、CPU 100万 msごと $0.02。Free 上限超過で失敗し得る |
 | [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/)・[Pages](https://developers.cloudflare.com/pages/platform/limits/)・[API制限](https://developers.cloudflare.com/fundamentals/api/reference/limits/) | 前者 Free 月3,000分、1回20分、後者 Free 月500ビルド。今回使うのは Actions からの Wrangler 直接配備。直接配備の固定月間回数上限は上記 Workers 制限表で確認できず。一般APIはユーザー等ごと1,200件/5分。通常150回/月、31日で155回に手動分が加わる。1回の配備に複数API操作が伴うため429とアップロード所要時間を初回に確認 |
-| [R2 Standard](https://developers.cloudflare.com/r2/pricing/) | 月10 GB-month、Class A 100万回、B 1千万回まで無料、外向き転送無料。超過は A $4.50/100万、B $0.36/100万と保存 $0.015/GB-month。2027年1月1日以後の新規・再契約は $0.0185、既契約も3月15日から新単価。課金単位の切り上げに注意。Infrequent Access は使わない |
+| [R2 Standard](https://developers.cloudflare.com/r2/pricing/) | 月10 GB-month、Class A 100万回、B 1千万回まで無料、外向き転送無料。超過は A $4.50/100万、B $0.36/100万と保存 $0.015/GB-month。2027年1月1日以後の新規・再契約は $0.0185、既存の従量契約は3月15日から、個別契約は更新時から新単価。課金単位の切り上げに注意。Infrequent Access は使わない |
 | [D1](https://developers.cloudflare.com/d1/platform/limits/)・[行課金](https://developers.cloudflare.com/d1/platform/pricing/) | Free 1 DB 500 MB、合計5 GB、読取500万行/日、書込10万行/日。Paid 1 DB 10 GB。全履歴約32万行を毎回走査するなら十数回で日次読取枠。SQLite化後の実容量と索引の行課金は未測定 |
 | [Neon](https://neon.com/docs/introduction/plans)・[料金](https://neon.com/pricing) | Free 1 GB/プロジェクト、100 CU時間/月、公開転送5 GB/月。Launch では $0.106/CU時間ほか。例として0.25 CU常時稼働で730時間なら計算分だけで約 $19.35/月。停止やスケールで変動 |
 | [Vercel Hobby](https://vercel.com/docs/plans/hobby)・[Pro](https://vercel.com/docs/plans/pro-plan) | Hobby の CDN リクエスト・関数呼び出し各月100万、Active CPU 月4時間。[Hobby規約](https://vercel.com/legal/terms)の個人・非商用条件から広告運用の前提には置かない。Pro は月 $20のプラットフォーム料金、利用クレジット $20、追加従量あり |
@@ -77,21 +78,25 @@ flowchart TD
 | 10倍 | 3,720,000 | 1,241 | 21.16 GB | 0 | $0 |
 | 100倍 | 37,200,000 | 12,401 | 211.63 GB | 0 | $0 |
 
-100倍では不一致率が約8.06%を超える日にはFreeの動的枠を超える。全件を誤って関数経由にすれば、100倍、仮に平均1 msで Paid は月約 $13.30（5 + 27.2×0.30 + 7.2×0.02）。静的優先を維持し、異常な404、壊れたリンクや監視の頻度を先に点検する。正規の巡回を一律に止める必要はない。既存のVercel/Neonを並走させる費用は別に監視する。
+1% は仮定。動的率を 1% → 5% → 10% → 100% とすると監視込みの日平均は、1倍で125 → 621 → 1,241 → 12,401回、10倍で1,241 → 6,201 → 12,401 → 124,001回、100倍で12,401 → 62,001 → 124,001 → 1,240,001回。100倍なら約8.06%で10万回を超える。カレンダー日ごとの集中、404や他Workerの利用でも余裕は減る。認証付き検証は全件動的のため本番比率の推定には使えない。
+
+**停止と請求は別に監視する。** Workers Freeの超過は自動課金されず動的処理が1027等で失敗する。資産優先なら一致する静的配信は独立し、404・healthが影響を受ける想定。全件Worker先行の検証環境は全体が影響を受ける。上限試験は実施していない。R2超過は従量課金。請求通知は支出上限にならない。移行初期14日は毎日、以後月次で実行率、CPU、404上位、取得回数・失敗率、保存世代と使用量、旧VercelのCDN件数を点検する。
 
 ### 保存量とファイルの増加
 
-1回の通常更新で `current.v1` をGET 1回、前世代と新しい正本をPUT計2回。150回なら月にB約150、A約300。復元と履歴退避・新規保存を合わせた通信は現状約40.1 GB/月、うち R2 からの読み出し約13.4 GB/月。再試行・手作業・失敗退避・初期投入を除く。公開からはR2にアクセスしない。
+12月1日復元DB 355.81 MB、暗号化DB 63.80 MB、サイトキャッシュ46.30 MBが実測。通常の成功1回は正本・サイト・月次候補のGET、履歴・月次のHEAD、履歴・正本・サイトのPUTと予算確認のLIST。月150回なら再試行なしで概ねA 1,100回、B 800回、R2読み出し約26 GB。閲覧由来はゼロ。月次・失敗・補完が増えても操作数より容量を先に見る。
 
-DBは依頼者の390 MBを基準に年100 MB増、保存物は実測89.04 MBが同じ比率で増える仮定。7日分と削除猶予1日、正本を合わせ41個で計算した。1日5回。新規に放送が確認された作品は復元DBで2024年339、2025年335、2026年354作品（収録済み範囲のみ、全局・再放送含む）。ファイル数は試算用に年400作品、100枠、53週、クール4本のHTMLとJSON計8件を加える。ファイル名変更時の追加の旧版資産を別途監視する。
+DB年100 MB増、同じ圧縮率、履歴40個（1日5回、7日と削除猶予1日）、正本1個、月次最大4個、サイト1個の試算。失敗退避、移行中の二重保管、他サービスの同一アカウント利用は別枠で加算する。ファイルは年400作品、100枠、53週、クール分8件を加算した。
 
-| 時点 | DB | 暗号化1世代 | 41個の保存 | 公開ファイル概算 | 現行相当の無料枠なら月額 |
+| 時点 | DB | 暗号化DB 1世代 | 合計 | 公開ファイル概算 | 現行枠なら月額 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 現在 | 390 MB | 89 MB | 3.65 GB | 9,182 | $0 |
-| 3年後 | 690 MB | 158 MB | 6.46 GB | 10,865 | $0 |
-| 5年後 | 890 MB | 203 MB | 8.33 GB | 11,987 | $0 |
+| 12月1日分 | 356 MB | 63.8 MB | 2.92 GB | 9,211 | $0 |
+| 3年後 | 656 MB | 118 MB | 5.38 GB | 10,894 | $0 |
+| 5年後 | 856 MB | 153 MB | 7.02 GB | 12,016 | $0 |
 
-D1の単一DBは同じ容量なら約1.1年で500 MB、Neonは約6.1年で1 GB。DB方式の違い、字幕、履歴増加、圧縮率、提供条件変更で予測はずれる。R2が8 GBに近づけば月次の外部復元を確認して履歴を5日へ短縮するか、少額の超過を比較する。仮に合計12 GB-monthなら新単価でも保存超過分は約 $0.037。失敗世代を無期限に溜めない。資産16,000件、単体20 MiB、動的7万件/日、利用量の70〜80%で見直す。先にJSONの再分割、週別データのまとめ方、不要な旧世代を調整する。2万件超なら生成処理は停止するため、Paid を選ぶ場合も先に上限設定と試験を更新する。
+GitHub月次CMSは90日保持。現状4個なら約255 MB、5年後4個なら約614 MB。公開リポジトリの標準ランナー無料とArtifact保存の契約枠は別にBillingで確認する。[GitHubの利用制限](https://docs.github.com/en/actions/reference/limits)と保持期間の変更も見る。ジョブは70分、うち通常取得45分、補完15分まで。新しいArtifactを作れない場合も直前の公開版を維持できる。
+
+R2は8 GB、動的7万回/日、単体20 MiB、16,000資産で見直す。保持期間を変える前に外部復元を確認し、ロック、失効、監視を同時に見直す。12 GB-monthなら現単価で保存超過約 $0.030、新単価で $0.037。サイト生成は2万ファイル超で停止する。
 
 ## ローカルで確認した結果
 
@@ -109,6 +114,22 @@ D1の単一DBは同じ容量なら約1.1年で500 MB、Neonは約6.1年で1 GB�
 | 巡回 | DB停止中、ブラウザ・Applebot・Googlebot・Bingbot・OAI-SearchBot・Meta-WebIndexer のUAを交替し、120作品と20枠を6並列で2周。280応答すべて200、Worker印0件、DB接続0件。1周目 p50/p95 31.0/104.2 ms、2周目17.2/22.6 ms。HTML平均 gzip 5,689バイト。`/api/live` も静的。healthのNode模擬試験は30,533バイトのJSONで1,000回平均 CPU 0.40 ms。Cloudflare 実機の課金CPUとは異なる |
 | 復元 | 14テーブル各件数照合。pg_dump 52,722,559バイト、公開物と台帳の圧縮36,305,606バイト、認証付き暗号化後89,036,832バイト。別DBに復号・復元し台帳もバイト一致。暗号文1バイト変更で認証失敗、復元前に拒否 |
 | 自動検査 | lint・型検査・通常 production build 成功、単体233件、DB統合50件通過。Next とローカルWorkers で各144件通過、各2件は対象端末限定でスキップ。axe両テーマ、キーボード、CSV、共有URL、CSP、404を含む。ワークフローはYAML構文とシェル構文を確認 |
+
+### 隔離したCloudflareでの追加実測
+
+2026年12月18日、12月1日退避の全収録期間・全対象局・再放送込み。取得元への新規通信なし。過去データのため公開用の鮮度検査は意図どおり失敗した。古いデータの試験だけ検証構成とした。
+
+| 検査 | 実測・判定 |
+| --- | --- |
+| 全件 | 14表。保存326,446放送、変更履歴326,618件、取得履歴129件。公開321,792放送、6,502作品、20局、867枠、1,423週。HTML 7,515、JSON 1,539、計9,211ファイル、337,969,118バイト。内部リンク280,797件に欠落なし。秘密値、内部テーブル名やダンプ等の検出0。 |
+| 生成・配備 | 全件36.4秒、初回実データ配備56.6秒。隔離DBでderive後、868ページ更新、6,647ページ再利用、生成21.3秒、869ファイル転送、配備32.1秒。更新対象のstatusとliveは新版、変更のない作品とJSONは双方のSHA-256に一致。 |
+| 非公開の確認 | 先に技術確認用ファイルで資産優先を検証。静的200にWorker印なし、欠落404と鮮度503に印あり。2版を配備し実際に旧版へrollbackした。存在しないエントリによる配備前失敗でも旧版は200。実データは認証先行。未認証401、robotsは全面拒否、noindexとprivate, no-store。再配備後も版別URL無効。 |
+| 機能 | 認証付きGET・HEADで作品、検索、統計、番組表、status、sitemap、live、faviconは200、欠落404、古いhealthは503。代表作品でcanonicalとJSON-LDを確認。Chromiumの1366pxライトと390pxダークで上記5画面、statusは両幅両テーマ。ブラウザエラー・横あふれ0件。隔離DB停止後にも再確認。 |
+| 通信 | 認証を含む検証時点のGraphQL集計は実行575回、エラー0、CPU中央値0.421 ms、p99 2.081 ms。キャッシュなしPCの作品詳細34リクエスト・圧縮応答本文計約0.80 MB、検索57件・約2.50 MB。実利用者のWorker率・請求量や上限到達は未測定。 |
+| 復旧 | R2初回26.1秒、読出復元17.0秒、再ダンプ・検証18.2秒、履歴と正本の保存12.4秒。重複seedと競合PUTは412。旧世代の再保存、異なる親、誤鍵、破損を拒否。pack後にpushを保留して正本不変を確認。確定後の生成拒否でも新正本130件、旧履歴と所有者CMSは129件の取得履歴。月次の二重実行でも1個。サイトキャッシュ復元後の台帳一致。3世代目まで実施し、R2計301,480,223バイト。暗号文の送信を64 KiBで中断し、部分オブジェクトは存在せず。正本の受信中断後に再取得し全63,795,977バイトのSHA-256が一致。 |
+| 照合順序 | PG18のen_US.utf8とbuiltin C.UTF-8で作品名の部分一致「アニメ」は各65作品、英字「a」は各999作品。全6,502作品の読み順で6,493件の位置が異なる。Neon照合前に同一の並び順とは判断しない。 |
+| 回帰試験 | 単体239、DB50、Nextと静的で各144件成功、各2件を端末条件でスキップ。静的のモバイル地域変更は一度タイムアウトし、通信は正しいURLで200。単独4回と並列数2の全件再試験に成功した。 |
+| 未検証 | R2公開設定・ロック・期限設定の参照は403。実際の保持、削除拒否、ランナーの強制終了、配備途中の障害、全拠点のキャッシュ伝播、実機、本番認証とActionsでの月次生成・通知は未確認。 |
 
 ### モバイルの実測
 
@@ -142,14 +163,14 @@ npm run test:e2e:static
 1. 別のローカルDBに過去の検証済み退避を復元する。`DATABASE_URL` と `DIRECT_DATABASE_URL` はそのローカルDBの同じ接続先、`PGOPTIONS='-c timezone=UTC'`、`SITE_URL=http://localhost:3200` を明示する。接続URLのクエリは付けない。過去のデータを試す時だけ `APP_ENV` を未設定にする。
 2. `npm run build` を同じ SITE_URL で行い、別端末で `npm run start -- --hostname 127.0.0.1 --port 3200`。先に行った E2E のキャッシュを共有しない。次に `npm run static:build` を2回、`npm run static:dev` を別端末で起動する。開発用Wranglerは127.0.0.1の8787番。手元の古いリリースを解除する場合はローカルの作業ディレクトリごと分ける。
 3. `npm run static:verify -- --compare`。結果とスクリーンショットは `.artifacts/static/comparison/` に出る。ファイル名先頭の0〜5は上表の順。比較時は現在時刻が放送開始や日付境界をまたぐと差分が出るため、同じ時刻帯で再確認する。
-4. 比較用Nextと自分で作ったローカルDBだけを停止。DB接続変数を外し、`npm run static:verify` を実行する。結果は `.artifacts/static/offline/`。復元や再公開の後はWranglerも起動し直す。`CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false npx wrangler deploy --dry-run` で配備形式を確認する。
+4. 比較用Nextと自分で作ったローカルDBだけを停止。DB接続変数を外し、`npm run static:verify` を実行する。結果は `.artifacts/static/offline/`。復元や再公開の後はWranglerも起動し直す。`CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false AAT_WRANGLER_MODE=preview WORKER_NAME=anime-airtime-tracker-preview npx wrangler deploy --config wrangler.preview.jsonc --name anime-airtime-tracker-preview --dry-run` で配備形式を確認する。
 
 ## 移行準備と日常運用
 
 ### アカウントと設定
 
 - GitHub の公開リポジトリ管理権限と、main だけで使える `production` Environment。外部PRには本番権限を与えない。Ownerが切り替えるまで `STATIC_PIPELINE` を設定しない。通常のCIには秘密不要。
-- Cloudflare アカウント、Workers Free、[R2 の利用登録](https://developers.cloudflare.com/r2/get-started/)、専用の非公開 Standard バケット、独自ドメインを使うならDNSと [Workers Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) が必要。R2の公開URL・公開ドメイン・CDN公開は無効。管理者が課金・利用通知とバケットの[ライフサイクル](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)を設定する。`history/` は7日、`failed/` は2日、**`current.v1` は期限なし**。バケット全体に失効規則を設定しない。
+- Cloudflare アカウント、Workers Free、[R2 の利用登録](https://developers.cloudflare.com/r2/get-started/)、専用の非公開 Standard バケット、独自ドメインを使うならDNSと [Workers Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) が必要。R2の公開URL・公開ドメイン・CDN公開は無効。管理者が課金・利用通知とバケットの[ライフサイクル](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)を設定する。`history/` と `failed/` は7日、`monthly/` は90日、**`current.v1` と `site.v1` は期限なし**。バケット全体に失効規則を設定しない。
 - 既存のVercel、Neonと月次バックアップ用秘密鍵を保持する。移行中の連絡先と監視先を決め、Google Search Console と必要なら Bing Webmaster Tools の新旧プロパティを用意する。
 
 | 設定先 | 名前 | 用途 |
@@ -162,19 +183,29 @@ npm run test:e2e:static
 | 同上 | `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN` | アカウントIDと対象アカウントに限定した Worker Scripts 編集用トークン。ルート・ドメインは管理画面で設定。トークンは配備ステップ専用 |
 | 同上 | `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` | [指定バケットの Object Read & Write](https://developers.cloudflare.com/r2/api/tokens/) のS3互換キー。状態操作時のみ `AWS_ACCESS_KEY_ID` と `AWS_SECRET_ACCESS_KEY` に渡す |
 | 同上 | `SNAPSHOT_KEY` | 暗号学的乱数32バイトの16進64桁。秘密管理ツールで作り別媒体にも保管。ログに表示しない。月次CMSの秘密鍵とは別管理 |
+| production Secrets | `R2_POLICY_READ_TOKEN` | Monitor専用のR2設定読み取り権限。配備用やオブジェクト操作用の鍵と分離する |
 | 復元・生成用 | `DATABASE_URL`、`DIRECT_DATABASE_URL`、`VERIFY_DATABASE_URL`、`PGOPTIONS`、`APP_ENV`、`SITE_URL` | 使い捨てPG、同じPG、空の別DB、UTC、本番は `production`、公開URL。ローカルのURLはループバック限定。Actionsでは固定digestのPG18を `PG_IMAGE` で使用。ローカルでは未指定にしPG18コマンドをPATHに置く |
 
-`scripts/static/state.ts` の R2 操作には AWS CLI v2（`s3api put-object --if-match` と `--if-none-match` 対応版）、tar、Node 24 が必要。初回の手元操作では上表と同じ変数を安全なシェル環境に渡す。作業ディレクトリには平文ダンプができる。暗号化ディスクまたは一時ランナーを使い、終了後は保管対象以外を安全に廃棄。GitHubに添付できるのは既存の公開証明書で暗号化した退避だけ。
+Node 24、tar、OpenSSL、PostgreSQL 18のクライアントを用意する。R2への通信は固定版aws4fetchでSigV4署名し、Content-MD5を添える。S3互換の環境名へ変換するのはR2処理だけ。配備にはWorker用のトークンだけを渡す。Gitへの追加、画面への鍵の出力、環境変数一括転送を避ける。スクラッチ領域は0700、ファイルは0600で通常終了と例外時に平文を除去する。強制終了に備えて暗号化ディスクか使い捨てランナーを用いる。
+
+#### R2設定と復旧鍵
+
+1. 管理者が `node scripts/static/policy.mjs plan` で[期限](https://developers.cloudflare.com/api/r2/buckets/lifecycle/methods/get/)と[ロック](https://developers.cloudflare.com/api/r2/buckets/locks/methods/get/)のJSONを生成し、既存ルールと突き合わせて専用バケットに反映する。既存ルールを一括置換しない。非公開のStandardを使用し、r2.dev・独自ホスト・公開Workerへのバインドを無効にする。
+2. [Bucket Lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) は `history/` 604800秒、`monthly/` 7776000秒だけ。上書き・削除を防ぎ、期間満了後に同じ期限のライフサイクルで削除させる。失敗調査用 `failed/` は7日失効だけ。ロック管理権限を実行キーに与えない。設定管理者の侵害に備えCMSを独立保管する。
+3. アカウントID、バケット名、専用のR2読み取りトークンを設定して `node scripts/static/policy.mjs check`。Monitorも毎日実行し、公開ホスト、想定外のルール、権限不足を失敗扱いにする。初回は保護対象の試験オブジェクトで上書きと削除の拒否、期限後の消滅を確認する。検証バケットでは現状403で設定未確認。ロックも失効規則も変更していない。
+4. `npx tsx scripts/static/state.ts inventory` で容量と件数を確認する。書込前の保守的な見積もりが9 GB超、既に履歴48、月次5、失敗10個以上のいずれか、履歴か失敗が10日超、月次が93日超、一覧が不完全なら新規保存を止める。失効や重複ジョブを調べ、正本と保護世代を削除せず対処する。バケット外の容量は集計対象外。
+5. SNAPSHOT_KEYとCMS秘密鍵は別々に、各2か所以上のオフライン保管先に複製し、別端末で復元する。CMSの秘密鍵はActionsに置かない。スナップショット鍵の紛失時は最終CMSまで、CMS鍵紛失時はR2の正本または保護世代まで戻せる。鍵の更新時は旧世代の失効まで対応する旧鍵を保持する。
 
 ### 切り替え前の確認と初回投入
 
-1. 本番の取得は現状維持のまま、使い捨てバケットと検証用Workerを分けて用意する。検証URLにはアクセス制御を付け、誤インデックスを防ぐ。プレビューの確認は保存コピーのみで行い、取得元のAPIを重複して呼ばない。検証先でR2条件付きPUTの競合拒否、Cloudflare配備、旧版への復帰、実CPU、配備時間、課金対象を確認する。未実施のためリリース判断に含める。
+1. 本番の取得は現状維持のまま、使い捨てバケットと検証用Workerを分けて用意する。検証URLにはアクセス制御を付け、誤インデックスを防ぐ。プレビューの確認は保存コピーのみで行い、取得元のAPIを重複して呼ばない。検証専用の `wrangler.preview.jsonc` は全リクエストに認証を要求し、robotsだけ巡回禁止を返す。256ビット乱数のBearer値を手元だけに置き、WorkerにはそのSHA-256を `PREVIEW_SHA256` として渡す。未設定時も拒否する。両設定とも `workers_dev: true`、`preview_urls: false`。名前の自動推定を避け、配備時はモード、WORKER_NAME、同名の --name を指定する。独自ドメインへ変更する場合は別承認後に workers_dev も無効にする。
 2. 本番移行の承認後、旧定期取得を `INGEST_ENABLED=false` にして実行中の Ingest と Backup が終わるのを待つ。現行バージョン、DNS、最新の成功日時・件数、直近のカーソルを記録。既存の[暗号化バックアップの復元方法](operations.md#backup-and-restore)で新しいローカルPG18に復元する。古い月次コピー以後にも履歴がある場合は、Neonが読み出せるようになるまで待って最後の一度だけ完全退避し照合する。古いコピーで本番履歴を上書きしない。
 3. DB名・接続先を確認し、ローカル復元先に `npm run db:deploy`、`npx prisma migrate status` を実行。全テーブル、RawPayload、FetchLog、SyncCursor、ImportRun、BroadcastRevision、Slot系、字幕、適用済み移行を照合する。空の `VERIFY_DATABASE_URL` を用意。`npx tsx scripts/static/state.ts seed` で**公開物を含めず**ダンプ・別DB復元・認証付き暗号化を行い、新規バケットへ初回投入する。`If-None-Match: *` で既存の正本があれば失敗する。検証環境と本番のキー、バケット、Workerを混用しない。
-4. 検証済みのコードがmainに入った後にだけ、`STATIC_PIPELINE=true` を設定してから `INGEST_ENABLED=true` に戻す。スケジュールと重ならない時刻に Ingest の `publish` を手動実行する。これは復元・生成・配備のみ。データが48時間より古いときは配備を拒否するため、次の通常の `update` と `recent` を待つ。長期欠測分は[取得規則](data-pipeline.md)に沿って不足期間だけを補う。旧系と並行取得しない。
+4. 承認・マージ・初期投入後に `STATIC_PIPELINE=true`、続いて `INGEST_ENABLED=true` とする。false中は `publish` も動かない。初回は `update`、続いて `recent` と `season`。長期の欠測は[取得規則](data-pipeline.md)を守って `backfill` を1クールずつ、45分以内に収める。48時間超の古い退避を公開しない。旧系との二重取得を避ける。
+
 5. DNS変更前に生成元の `STATIC_SITE_URL` が移転先の正規URLであることを確認する。既存のカスタムドメインを保てるなら同じURLを優先。Cloudflareでゾーン・TLS・Workerのドメインを関連付ける。初回は検索・共有URL、`/titles/8053`、日本語と `+Ultra` の枠、24時以降、`/api/live` のContent-Type、`/api/health`、404・HEAD、robots、サイトマップ4子、構造化データを確認する。静的ヒットに `X-Airtime-Worker` がなく、healthと404では `1` であることを確かめる。監視用 `SITE_URL` も変更し、最低2回の更新と日次 recent を確認する。
-6. 現行の [vercel.app は Vercel の割当ドメイン](https://vercel.com/docs/domains/working-with-domains)。所有者がそのままCloudflareへDNS移管できない。旧プロジェクトは維持し、新サイト安定後にVercel側だけで恒久転送を設定する。独自ドメインをVercelにも向ける場合は旧ホスト限定にしてループを避ける。[vercel.json](https://vercel.com/docs/project-configuration/vercel-json) の例を下に示す。`example.org` は取得したホストへ置換する。`permanent: true` は308なので301を明示した。同じクエリとエンコードを保った一段のLocation、旧サイトマップと404も試験する。転送を本リポジトリの有効設定には入れていない。Hobbyで商用サイトへの転送だけを継続できるかは広告開始前にVercelに確認する。
-7. Search Console で旧サイトをHTMLタグ、新ドメインをDNS等で検証し、新しい `/sitemap.xml` を登録。利用可能ならアドレス変更ツールを使い、Bingも再登録。被リンク、README、監視先を更新し、クロール・正規URL・404を1週間は毎日、その後は月次に監視する。[Google の移転ガイド](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes)は転送を原則1年以上維持するよう推奨している。301はブラウザにも残るため、最終判断前は検証ホストでテストする。
+6. 現行の [vercel.app は Vercel の割当ドメイン](https://vercel.com/docs/domains/working-with-domains)。所有者がそのままCloudflareへDNS移管できない。別途承認後、切り替えと同時に旧プロジェクトを301転送専用の静的版へ置き換える。旧版の復帰手順と変数の安全な控えを確保し、ProductionとPreviewからDB接続を外し、旧デプロイ固有URLを保護する。環境変数を外すだけでは既配備の関数に効かない。自動デプロイがDB版へ戻す経路を止め、旧URLの301とDB接続ゼロを確認する。2027-01-01 00:00 UTCの前に未移行なら、別承認で一時的な静的メンテナンス版に切り替える。独自ドメインをVercelにも向ける場合は旧ホスト限定にしてループを避ける。[vercel.json](https://vercel.com/docs/project-configuration/vercel-json) の例を下に示す。`example.org` は取得したホストへ置換する。`permanent: true` は308なので301を明示した。同じクエリとエンコードを保った一段のLocation、旧サイトマップと404も試験する。転送を本リポジトリの有効設定には入れていない。Hobbyで商用サイトへの転送だけを継続できるかは広告開始前にVercelに確認する。
+7. Search Console で旧・新のURLプレフィックスをそれぞれHTMLタグで確認する。所有するドメインのプロパティならDNS確認も可能。新しい `/sitemap.xml` を登録。利用可能ならアドレス変更ツールを使い、Bingも再登録。被リンク、README、監視先を更新し、クロール・正規URL・404を1週間は毎日、その後は月次に監視する。[Google の移転ガイド](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes)は転送を原則1年以上維持するよう推奨している。301はブラウザにも残るため、最終判断前は検証ホストでテストする。
 
 ```json
 {
@@ -192,16 +223,17 @@ npm run test:e2e:static
 ### 更新と障害対応
 
 - UTC 00・06・12・18時23分の `update`、19時41分の `recent`（JST 09・15・21・翌03時23分、翌04時41分）を継続。0〜239秒のランダム待機、既存の直列UA付き通信と応答後3秒以上、429・再試行処理を維持する。CLIは `scripts/run-ingest.sh` を共有。GitHubの同時実行制限とPGのadvisory lockを使用。変更がない手動検証も行える。取得を伴わない公開再試行は `publish` を使う。
-- 毎回、`pull` で現在のETagと暗号文を取得し、AES-256-GCM認証後に空のPGに復元。`migrate deploy` はこのPGだけ。更新成功、非fixture、直近成功48時間以内、全局・枠・件数・リンク・ファイル予算とドライランを通してから `pack` で全表退避・再復元。`push` は前版を `history/日付/SHA256.bin` に退避して [If-Match 付きPUT](https://developers.cloudflare.com/r2/api/s3/api/) で `current.v1` を交換する。412なら他の書込が先行しているので、その作業内容を破棄し最新版を再取得する。無条件上書きは禁止。
-- データ状態の確定と公開版の切り替えは別操作。**R2保存成功後にだけ** `wrangler deploy` を実行する。配備だけ失敗すればR2が先行する。公開中のバージョンIDを確認し、必要なら `publish` を再実行する。更新失敗や生成失敗では通常経路を中断し、可能な場合は私有 `failed/` に暗号化した調査用コピーを残す。失敗の記録は直前公開版の `/status` に即時反映されない。Actions失敗通知と監視を併用する。基盤停止・ジョブ強制終了時には調査用コピーも残らない場合がある。
-- Daily Monitor は48時間超、時刻異常、破損等で503。失敗時はまずActions・取得元・R2・配備のどこで止まったかを確認。429では Retry-After を尊重し、無制限に手動再試行しない。定期処理は次回の差分で再開。履歴再集計は `derive`、記録済み作品の再解析は `reparse-titles`、必要なクールだけ `backfill` を使う。枠や判定規則の変更は生成差分と記事への影響を確認する。定期実行の無効化、権限、支払い通知、CPU、ファイル数、保存世代数を月次で点検する。
-- 毎月1日UTCの日次 recent 成功時に既存の `.github/backup/backup-cert.pem` でPGダンプをCMS暗号化し、`static-monthly-<run id>` として90日保管。月初に失敗すれば自動補完はない。管理者が不足を確認して `pull` 後の `.artifacts/checkpoint/source.dump` を既存と同じ手順で暗号化し、別媒体へ退避する。毎月ダウンロードし、四半期ごとに独立した環境で復元試験を行う。秘密鍵とR2の鍵は別々に保管し、鍵更新時は旧世代の期限まで旧鍵も保護する。
+- [同時実行](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)は `queue: max`。独立監査では11/19〜12/17の29日で77回、平均2.66回/日、最大遅延343分。起動時刻は保証されない。差分は前回カーソルから再開する。定期updateの確定時に直近30時間のrecent成功がなければ、正本の一致を再確認し、字幕の追加バックフィルなしでrecentを1回補完する。補完失敗でも確定した差分は残る。
+- `pull` はAES-256-GCM認証後、空のPG18に復元して全表の件数と行ハッシュ集計を検査。ローカルだけに移行を適用する。取得成功時に `pack` で別DBへの再復元と履歴の連続性を照合する。`push` は認証済みETagと親SHA-256の組、世代、取得履歴・変更履歴の既存部分、カーソル後退を検査する。訂正・論理削除・再解析による現行行数の増減は許容する。履歴を `history/日付/SHA256.bin` に初回限定で退避し、[If-Match](https://developers.cloudflare.com/r2/api/s3/api/)で正本を交換。412は空の作業先で最新版からやり直す。取得失敗時は可能な限り `failed/` に隔離する。強制中断では確定前の変更が失われ得る。
+- 正本確定後にサイトキャッシュを読み、生成、鮮度・リンク・エラー画面・予算検査、配備を行う。日付境界だけ再生成1回。配備成功後にだけ `site.v1` を交換する。生成や配備の失敗時は公開中の版を維持し、取得なしで `publish` する。キャッシュ破損時は正本を保持し、隔離環境でキャッシュを使わず再生成して照合する。公開前の失敗は `/status` に出ない。Actions通知とMonitorを併用する。
+- 毎回の正常復元後にUTC当月の `static-monthly-YYYY-MM` を照会する。欠損時は復元済みの正本を所有者証明書でCMS暗号化し、90日間GitHub Artifactに保管する。main由来のIngestの手動・定期実行、期限、サイズ、実行ID、成果物IDとSHA-256を照合する。失敗はジョブ末尾で通知し、次回も試行。R2側の月次退避は別処理で `If-None-Match: *`。毎月ダウンロードして保全し、四半期ごとに別端末で復元する。
+- 毎日Monitorが48時間超の鮮度異常、35日超の月次欠損、バケット設定不備を検出する。通知の受信先を確認する。GitHub全停止に備え、外部から15分ごとに `/api/health` のHTTP 200と最終成功時刻、日次でGitHub公開APIのMonitor最終成功（36時間以内）と月次成果物（35日以内）を独立監視する。無通信も通知対象にし、実際の通知を試験する。外部監視契約・通知設定は未実施。429ではRetry-Afterを守る。60日無活動で定期処理が停止したら原因を調べて再有効化する。
 
 ### 復旧とロールバック
 
 1. `INGEST_ENABLED=false` で停止し、配備中の処理が終わるのを待つ。表示だけに問題があるときは、Cloudflare の Deployments で前の正常版を選ぶか `npx wrangler rollback <version-id> --name <worker>` を使う。[直近100版は保持](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)されるが、古い版は期限がある。公開ファイルとWorkerを同時に戻してもR2のDBは自動では戻らない。
 2. DB側も損傷している場合、最新の無傷な `history/` を読み取り専用で別ディスクに取得し、名前のSHA-256を照合。空の作業先、`out/current` なし、空のローカルDBを用意し `npx tsx scripts/static/state.ts unpack /absolute/path/to/archive.bin`。認証、14テーブル等の全件数、移行履歴、カーソル、直近変更・枠を照合。`npm run static:build` と配信試験を行う。現正本が無事なら `pull` が同じ復元を行う。R2または鍵を喪失した場合は、別途保管した月次CMSを[既存手順](operations.md#backup-and-restore)で復号し、新規DBに復元する。
-3. 過去の版を復元するとその後の履歴は戻らない。現正本・失敗退避を残し、差異を調査・回収してから**別の新規バケット**に `seed` し、設定をそちらに変更する。必要な期間のみ再取得・派生再計算を行い、検証後に公開。次回の復旧可能時点は通常直近の成功、R2全損では最後の外部退避時点。所要時間は未測定。
+3. 過去の版を復元するとその後の履歴は戻らない。現正本・失敗退避を残し、差異を調査・回収してから**別の空バケット**に `npx tsx scripts/static/state.ts recover --allow-rollback` で投入し、設定をそちらに変更する。必要な期間のみ再取得・派生再計算を行い、検証後に公開。次回の復旧可能時点は通常直近の成功、R2全損では最後の外部退避時点。実測時間は下記検証記録を参照。
 4. Cloudflare全体の障害や旧構成へ戻す場合は、最新の正本を新しい互換PGへ復元し、旧版コードのスキーマ互換性と読み取りロール、Vercelの接続、正規URL、転送解除を確認する。古いNeonへ無条件で再接続しない。独自ドメインを旧配信先へ戻し、確認後に `STATIC_PIPELINE=false`、旧接続設定、最後に `INGEST_ENABLED=true`。広告を開始している場合は Hobby の利用条件を再確認し広告を止める。R2の配信外障害・DB停止では現公開データが残るが、Cloudflare配信自体の広域障害には別ホストが必要。
 
 ## 将来の広告・アフィリエイトとアクセス解析
@@ -216,4 +248,4 @@ npm run test:e2e:static
 
 - ローカルで確認済みの範囲は、通常の作品閲覧でDBとWorkerの実行が0、停止中の閲覧、代表URLの機能・SEO一致、全件生成と部分更新、破損時の停止、バックアップの別DB復元。
 - 試算は現在相当・10倍・100倍で月 $0。最新の本番トラフィック、実際のダンプ増加率、クラウド課金とモバイル実機の性能は継続確認が必要。
-- 本番移行前に、最新データと利用許諾、専用バケットでの条件書き込み、Actions上のPG・Docker・AWS CLI・権限、配備とロールバック、実サイトのHTML・監視・検索エンジンを順に確認する。秘密情報や公開設定を変更せずに検証できる範囲を超えるため、これらは未合格として扱う。
+- 本番移行前に、最新データと利用許諾、バケット設定、Actions上のPG・Docker・権限、独立監視と月次復元、本番向け設定を確認する。[監査と退避手順](static-recovery.md)を参照。

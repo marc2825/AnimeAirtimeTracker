@@ -31,6 +31,8 @@ describe("static publishing", () => {
     await next.page("/", "a", render);
     expect(render).not.toHaveBeenCalled();
     await expect(next.page("/incomplete", "b", async () => '<html><main hidden id="S:1"></main></html>')).rejects.toThrow("Incomplete");
+    await next.page("/quote", "c", async () => "<html><main>取得できませんでした</main></html>");
+    await expect(next.page("/error", "d", async () => '<html><main role="alert">error</main></html>')).rejects.toThrow("Incomplete");
     await next.write("bad.html", '<a href="https://example.invalid/missing">test</a>');
     vi.stubEnv("SITE_URL", "https://example.invalid");
     try {

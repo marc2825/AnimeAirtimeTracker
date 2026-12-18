@@ -9,10 +9,15 @@ export { statsFilter, scopeChannelNames, TREND_BANDS, sideFilter } from "@/lib/p
 const files = new Map<string, Promise<unknown>>();
 function read<T>(path: string): Promise<T> {
   if (!/^\/data\/[0-9a-f]{32}\.json$/.test(path)) throw new Error("Invalid data path");
-  if (!files.has(path)) files.set(path, fetch(path).then((response) => {
+  const load = async () => {
+    const response = await fetch(path);
     if (!response.ok) throw new Error("Missing data file");
     return response.json();
-  }));
+  };
+  if (!files.has(path)) files.set(path, load().catch(async () => {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return load();
+  }).catch(error => { files.delete(path); throw error; }));
   return files.get(path)! as Promise<T>;
 }
 

@@ -13,4 +13,11 @@ if (origin.origin !== process.env.SITE_URL || (origin.protocol !== "https:" && !
 Object.assign(process.env, { NODE_ENV: "production", PGOPTIONS: "-c timezone=UTC" });
 const assets = await compile();
 const { generate } = await import(assets.bundle);
-await generate(assets);
+try {
+  await generate(assets);
+} catch (error) {
+  if (!(error instanceof Error) || error.message !== "Anime date changed during generation. Retry.") throw error;
+  // Start with fresh module caches, a fresh clock and a new database client.
+  const fresh = await import(assets.bundle + "?retry");
+  await fresh.generate(assets);
+}

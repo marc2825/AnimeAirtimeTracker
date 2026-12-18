@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "build": { "command": "node scripts/static/target.mjs preview" },
+  "workers_dev": true,
+  "preview_urls": false,
+  "main": "src/static/preview.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./out/current/public",
+    "binding": "ASSETS",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "none",
+    "run_worker_first": true
+  }
+}

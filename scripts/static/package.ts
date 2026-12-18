@@ -78,13 +78,17 @@ export async function compile() {
   styles.push(":root{--font-geist:'Geist Variable';--font-geist-mono:'Geist Mono Variable';--font-noto-jp:'Noto Sans JP Variable'}");
   for (const font of ["geist", "geist-mono", "noto-sans-jp"]) {
     const root = resolve("node_modules/@fontsource-variable", font);
-    const source = await readFile(resolve(root, "index.css"), "utf8");
+    let source = await readFile(resolve(root, "index.css"), "utf8");
     for (const match of source.matchAll(/url\(\.\/files\/([\w.-]+)\)/g)) {
       const file = match[1]!;
-      await writeFile(resolve(assets, file), await readFile(resolve(root, "files", file)));
+      const bytes = await readFile(resolve(root, "files", file));
+      const name = hash(bytes).slice(0, 16) + "-" + file;
+      await writeFile(resolve(assets, name), bytes);
+      source = source.replaceAll("./files/" + file, "./" + name);
     }
     styles.push(source.replaceAll("./files/", "./"));
-    await writeFile(resolve(assets, font + "-LICENSE.txt"), await readFile(resolve(root, "LICENSE")));
+    const license = await readFile(resolve(root, "LICENSE"));
+    await writeFile(resolve(assets, hash(license).slice(0, 16) + "-" + font + "-LICENSE.txt"), license);
   }
   for (const key of [...css.keys()].sort()) styles.push(css.get(key)!);
   const sheet = transform({ filename: "site.css", code: Buffer.from(styles.join("\n")), minify: true }).code;

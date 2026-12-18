@@ -85,6 +85,7 @@ async function publish(client: pg.Client, assets: Assets) {
   await release.copyAssets(assets.assets);
   await release.write("_headers", ["/*", ...securityHeaders.map(({ key, value }) => `  ${key}: ${value}`),
     "/api/live", "  Content-Type: application/json; charset=utf-8", "  Cache-Control: public, max-age=60",
+    "/assets/*", "  Cache-Control: public, max-age=31536000, immutable",
     "/data/*", "  Cache-Control: public, max-age=31536000, immutable", ""].join("\n"));
   await release.write("robots.txt", ["User-agent: *", "Allow: /", ...ROBOTS_DISALLOW.map((v) => "Disallow: " + v),
     "Disallow: /data/", "", "Sitemap: " + process.env.SITE_URL + "/sitemap.xml", "Host: " + process.env.SITE_URL, ""].join("\n"));

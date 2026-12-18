@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: PageProps<"/analysis/[slug]">
 async function DataTime() {
   await io();
   const status = await getImportFreshness().catch(() => null);
-  return <>{status?.lastSuccessAt ? `${formatDateTime(status.lastSuccessAt)} 時点の取得データ` : "取得日時を読み込めませんでした"}</>;
+  return <>{status?.lastSuccessAt ? `${formatDateTime(status.lastSuccessAt)} 時点の取得データ` : <span data-render-error="status">取得日時を読み込めませんでした</span>}</>;
 }
 
 /**

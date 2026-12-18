@@ -16,6 +16,7 @@ const databases = ["anime_airtime_tracker", "anime_airtime_tracker_test"];
 
 const pg = new EmbeddedPostgres({
   databaseDir,
+  initdbFlags: ["--locale-provider=builtin", "--locale=C.UTF-8"],
   user: "postgres",
   password: "postgres",
   port,
