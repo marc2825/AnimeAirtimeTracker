@@ -6,6 +6,17 @@
   "outputDirectory": "redirect-output",
   "redirects": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "anime-airtime-tracker.vercel.app"
+        }
+      ],
+      "destination": "https://anime-airtime-tracker.marckono2825-033.workers.dev/",
+      "statusCode": 301
+    },
+    {
       "source": "/:path*",
       "has": [
         {
