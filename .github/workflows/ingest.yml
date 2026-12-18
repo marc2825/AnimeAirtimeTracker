@@ -1,4 +1,4 @@
-# Scheduled ingestion from Syoboi Calendar into the production database.
+# Scheduled ingestion into Neon by default. For opt-in static delivery see docs/static-delivery.md.
 # Runs only when the repository variable INGEST_ENABLED is "true" and the secrets
 # DIRECT_DATABASE_URL (owner role, NON-pooled: the ingest lock is session-scoped) and
 # SYOBOI_USER_AGENT are configured. See docs/operations.md#scheduled-ingestion.
@@ -16,7 +16,7 @@ on:
         required: true
         default: update
         type: choice
-        options: [update, recent, season, backfill, derive, channels, subtitles, reparse-titles]
+        options: [update, recent, season, backfill, derive, channels, subtitles, reparse-titles, publish]
       from:
         description: "backfill: first season (e.g. 2024-winter)"
         required: false
@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   ingest:
-    if: vars.INGEST_ENABLED == 'true'
+    if: vars.INGEST_ENABLED == 'true' && vars.STATIC_PIPELINE != 'true' && inputs.command != 'publish'
     runs-on: ubuntu-latest
     # The owner connection string lives in this environment, which only main can use; until it is set there,
     # the repository secret of the same name is used.
@@ -76,15 +76,112 @@ jobs:
         run: sleep $((RANDOM % 240))
       - name: Run ingest
         # Inputs arrive via env and are validated, never interpolated into the script.
+        run: bash scripts/run-ingest.sh
+
+  # Opt in only after seeding a private bucket. Same concurrency group, schedules and CLI.
+  static:
+    if: vars.INGEST_ENABLED == 'true' && vars.STATIC_PIPELINE == 'true' && github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    services:
+      postgres:
+        image: postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: airtime
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PG_IMAGE: postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
+      PGOPTIONS: "-c timezone=UTC"
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/airtime
+      DIRECT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/airtime
+      VERIFY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/verify_static_test
+      SITE_URL: ${{ vars.STATIC_SITE_URL }}
+      WORKER_NAME: ${{ vars.STATIC_WORKER_NAME }}
+      APP_ENV: production
+      CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Restore authenticated state into empty PostgreSQL
+        env: &checkpoint
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          SNAPSHOT_KEY: ${{ secrets.SNAPSHOT_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SNAPSHOT_BUCKET: ${{ vars.SNAPSHOT_BUCKET }}
         run: |
-          if [ "$EVENT" = "workflow_dispatch" ]; then CMD="$INPUT_COMMAND";
-          elif [ "$SCHEDULE" = "41 19 * * *" ]; then CMD="recent";
-          else CMD="update"; fi
-          case "$CMD" in update|recent|season|derive|channels|subtitles|reparse-titles) npm run ingest -- "$CMD" ;;
-            backfill)
-              for s in "$INPUT_FROM" "$INPUT_TO"; do
-                echo "$s" | grep -Eq '^[0-9]{4}-(winter|spring|summer|autumn)$' || { echo "invalid season: $s"; exit 1; }
-              done
-              npm run ingest -- backfill --from "$INPUT_FROM" --to "$INPUT_TO" ;;
-            *) echo "unknown command"; exit 1 ;;
-          esac
+          [[ "$SITE_URL" == https://* && "$WORKER_NAME" =~ ^[a-z0-9][a-z0-9-]+$ ]]
+          npx tsx scripts/static/state.ts pull
+          node --input-type=module -e 'import pg from "pg"; const c = new pg.Client({connectionString: process.env.DATABASE_URL}); await c.connect(); await c.query("CREATE DATABASE verify_static_test"); await c.end()'
+      - name: Apply reviewed migrations to the local copy only
+        run: npm run db:deploy
+      - name: Random delay (spread load)
+        if: github.event_name == 'schedule'
+        run: sleep $((RANDOM % 240))
+      - name: Run the existing importer once
+        id: ingest
+        if: inputs.command != 'publish'
+        timeout-minutes: 45
+        env:
+          SYOBOI_USER_AGENT: ${{ secrets.SYOBOI_USER_AGENT }}
+          SYOBOI_MIN_INTERVAL_MS: "3000"
+          SUBTITLE_BACKFILL_PER_RUN: ${{ vars.SUBTITLE_BACKFILL_PER_RUN }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_COMMAND: ${{ inputs.command }}
+          INPUT_FROM: ${{ inputs.from }}
+          INPUT_TO: ${{ inputs.to }}
+        run: bash scripts/run-ingest.sh
+      - name: Validate all public data, links and asset budgets
+        id: generate
+        env:
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
+        run: |
+          before=$(readlink out/current || true)
+          npm run static:build
+          if [[ "$before" != "$(readlink out/current)" ]]; then echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
+          npx wrangler deploy --dry-run --name "$WORKER_NAME"
+      - name: Preserve failed imports privately without advancing current.v1
+        if: failure() && (steps.ingest.outcome == 'failure' || steps.generate.outcome == 'failure')
+        env: *checkpoint
+        run: |
+          npx tsx scripts/static/state.ts pack
+          npx tsx scripts/static/state.ts quarantine
+      - name: Restore-test the dump, then conditionally save state
+        if: steps.generate.outputs.changed == 'true' || steps.ingest.outcome == 'success'
+        env: *checkpoint
+        run: |
+          npx tsx scripts/static/state.ts pack
+          npx tsx scripts/static/state.ts push
+          if [[ "$(date -u +%d)" == 01 && "${{ github.event_name }}" == schedule && "${{ github.event.schedule }}" == '41 19 * * *' ]]; then
+            echo 'MONTHLY_BACKUP=true' >> "$GITHUB_ENV"
+          fi
+      - name: Publish one complete Worker version
+        if: steps.generate.outputs.changed == 'true' || inputs.command == 'publish'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler deploy --name "$WORKER_NAME"
+      - name: Encrypt independent monthly DB backup for the owner
+        if: "!cancelled() && env.MONTHLY_BACKUP == 'true'"
+        run: openssl cms -encrypt -binary -aes256 -in .artifacts/checkpoint/source.dump -outform DER -out static.dump.cms .github/backup/backup-cert.pem
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled() && env.MONTHLY_BACKUP == 'true'"
+        with:
+          name: static-monthly-${{ github.run_id }}
+          path: static.dump.cms
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0

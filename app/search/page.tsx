@@ -1,3 +1,4 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { io } from "next/cache";
@@ -41,7 +42,7 @@ export default function SearchPage({ searchParams }: PageProps<"/search">) {
   );
 }
 
-async function SearchContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+const SearchContent = queryView(async function SearchContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const params = await searchParams;
   await io();
   const current = flattenParams(params);
@@ -195,12 +196,12 @@ async function SearchContent({ searchParams }: { searchParams: Promise<RawSearch
       )}
     </div>
   );
-}
+});
 
 type Href = (overrides: Record<string, string | null>) => string;
 type Filter = Parameters<typeof searchTitles>[0];
 
-async function TitleResults({ filter, query, sort, page, href, channelName }: { filter: Filter; query: string; sort: TitleSort; page: number; href: Href; channelName: (id: number) => string }) {
+const TitleResults = queryView(async function TitleResults({ filter, query, sort, page, href, channelName }: { filter: Filter; query: string; sort: TitleSort; page: number; href: Href; channelName: (id: number) => string }) {
   if (page > MAX_SEARCH_PAGE) return <BeyondLimit href={href} />;
   const result = await searchTitles(filter, query, sort, page, PAGE_SIZE);
   const totalPages = Math.ceil(result.total / PAGE_SIZE);
@@ -246,9 +247,9 @@ async function TitleResults({ filter, query, sort, page, href, channelName }: { 
       <ResultPages page={page} totalPages={totalPages} href={href} />
     </section>
   );
-}
+});
 
-async function AiringResults({ filter, query, order, page, href, channelName }: { filter: Filter; query: string; order: "asc" | "desc"; page: number; href: Href; channelName: (id: number) => string }) {
+const AiringResults = queryView(async function AiringResults({ filter, query, order, page, href, channelName }: { filter: Filter; query: string; order: "asc" | "desc"; page: number; href: Href; channelName: (id: number) => string }) {
   if (page > MAX_SEARCH_PAGE) return <BeyondLimit href={href} />;
   const result = await searchBroadcasts(filter, query, order, page, PAGE_SIZE);
   const totalPages = Math.ceil(result.total / PAGE_SIZE);
@@ -312,9 +313,9 @@ async function AiringResults({ filter, query, order, page, href, channelName }: 
       <ResultPages page={page} totalPages={totalPages} href={href} />
     </section>
   );
-}
+});
 
-async function SlotResults({ query, criteria, seasonLabel, ignoresAiringOnly }: { query: string; criteria: SlotCriteria; seasonLabel: string | null; ignoresAiringOnly: boolean }) {
+const SlotResults = queryView(async function SlotResults({ query, criteria, seasonLabel, ignoresAiringOnly }: { query: string; criteria: SlotCriteria; seasonLabel: string | null; ignoresAiringOnly: boolean }) {
   const slots = await listSlots();
   const normalized = query.toLowerCase();
   const unfiltered = isUnfiltered(criteria);
@@ -362,7 +363,7 @@ async function SlotResults({ query, criteria, seasonLabel, ignoresAiringOnly }: 
       )}
     </section>
   );
-}
+});
 
 /** Page links up to MAX_SEARCH_PAGE, with a note when the results go on beyond it. */
 function ResultPages({ page, totalPages, href }: { page: number; totalPages: number; href: Href }) {

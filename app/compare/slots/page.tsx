@@ -1,3 +1,4 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { io } from "next/cache";
@@ -50,7 +51,7 @@ function positionText(position: { weekday: number; minute: number } | null | und
   return position ? `${WEEKDAY_LABELS[position.weekday]}曜 ${formatAnimeMinute(position.minute)}` : "—";
 }
 
-async function CompareContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+const CompareContent = queryView(async function CompareContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const params = await searchParams;
   await io();
   const requested = slugsOf(params);
@@ -293,4 +294,4 @@ async function CompareContent({ searchParams }: { searchParams: Promise<RawSearc
       </Section>
     </div>
   );
-}
+});

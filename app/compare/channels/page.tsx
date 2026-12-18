@@ -1,3 +1,4 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { io } from "next/cache";
@@ -58,7 +59,7 @@ function peakOf(cells: number[][]): { weekday: number; hour: number; value: numb
   return peak;
 }
 
-async function CompareContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+const CompareContent = queryView(async function CompareContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const params = await searchParams;
   await io();
   const a: CompareSide = parseCompareSide(single(params, "a")) ?? DEFAULT_SIDES[0];
@@ -288,4 +289,4 @@ async function CompareContent({ searchParams }: { searchParams: Promise<RawSearc
       </Section>
     </div>
   );
-}
+});

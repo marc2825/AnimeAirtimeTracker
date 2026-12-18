@@ -44,3 +44,6 @@ Thumbs.db
 .codex/
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Local Cloudflare emulation
+.wrangler/

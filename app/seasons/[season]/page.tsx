@@ -1,3 +1,4 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -37,7 +38,7 @@ export default function SeasonPage({ params, searchParams }: PageProps<"/seasons
   );
 }
 
-async function SeasonContent({ params, searchParams }: { params: Promise<{ season: string }>; searchParams: Promise<RawSearchParams> }) {
+const SeasonContent = queryView(async function SeasonContent({ params, searchParams }: { params: Promise<{ season: string }>; searchParams: Promise<RawSearchParams> }) {
   const season = parseSeasonId((await params).season);
   if (!season) notFound();
   const query = await searchParams;
@@ -135,4 +136,4 @@ async function SeasonContent({ params, searchParams }: { params: Promise<{ seaso
       </p>
     </>
   );
-}
+});

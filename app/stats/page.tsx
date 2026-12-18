@@ -1,3 +1,4 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { io } from "next/cache";
@@ -65,7 +66,7 @@ function rerunLabel(rerun: RerunMode) {
   return rerun === "exclude" ? "再放送を除く（出典の「再」フラグ＋放送終了から6か月超の推定）" : rerun === "only" ? "再放送のみ" : "再放送を含む";
 }
 
-async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+const StatsContent = queryView(async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const params = await searchParams;
   await io();
   const current = flattenParams(params);
@@ -572,7 +573,7 @@ async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchP
       </p>
     </div>
   );
-}
+});
 
 type ComparisonRow = { key: string; label: string; value: number; other: number; percent?: boolean };
 

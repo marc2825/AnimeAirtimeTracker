@@ -36,7 +36,7 @@ Any PostgreSQL ≥ 16 works instead of the embedded one (Docker, Homebrew, manag
 
 ## Deployment (recommendation)
 
-These options document the original hosting decision. A future move toward static delivery is a separate project. See the [route inventory and measurements](performance.md#静的配信に向けた引き継ぎ) for current dependencies.
+These options document the original hosting decision. The [static delivery runbook](static-delivery.md) covers the opt-in Cloudflare path, checked 2026-12-18. Until cutover, keep `STATIC_PIPELINE` unset. With it set to `true`, the existing Ingest schedule uses an isolated PostgreSQL restore, with its own monthly backup. Scheduled Neon backups, role audits and automatic Neon migrations are then disabled. Manual legacy jobs still target Neon.
 
 Facts that drive the choice (checked 2026-11-19): the app relies on Next.js 16 Cache Components; the whole dataset for 11 seasons is **62 MB** (≈5 MB per season; on 2026-11-21, 2000 winter – 2026 autumn is ≈ 370 MB of the 1 GB Neon Free branch limit); traffic is read-only; ingestion runs ~5 short jobs per day.
 
@@ -46,7 +46,7 @@ Facts that drive the choice (checked 2026-11-19): the app relies on Next.js 16 C
 | B. Railway (Hobby) | long-running `next start` (in-memory cache stays warm) | Railway Postgres in the same project | Railway cron or GitHub Actions | ~$5/month incl. $5 usage | Commercial use fine; one dashboard; no free tier |
 | C. Vercel + Supabase Free | Vercel | Supabase Free: 500 MB, project pauses after 7 days without activity | GitHub Actions | $0 | Pause risk if ingestion stops; Pro $25/month removes it |
 | D. VPS + Docker | self-hosted | self-hosted | cron | fixed monthly | Most control, highest ops load (patching, TLS, backups) |
-| Not now: Cloudflare Workers (OpenNext) | | | | | Open issues report hangs/500s with `cacheComponents` on Next 16.3/16.4 — revisit when fixed |
+| Not now: Cloudflare Workers (OpenNext) | | | | | [Issue 1450](https://github.com/opennextjs/opennextjs-cloudflare/issues/1450) still open on 2026-12-18. Exact Next 16.5.2 compatibility unverified. Static assets bypass this adapter |
 
 Choose DB and function regions close to each other (and to Japan where available).
 

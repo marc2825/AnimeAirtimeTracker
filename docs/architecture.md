@@ -13,6 +13,12 @@ PostgreSQL (Prisma 7 + @prisma/adapter-pg)
 Next.js 16 App Router — Server Components; client components only for interaction
 ```
 
+## Optional static delivery
+
+The [static publisher](static-delivery.md) runs separately from Next. Only the publisher reads a local PostgreSQL restore. It renders the existing React views with `react-dom/static`, compiles local fonts and CSS Modules, and replaces Next navigation and request caches at bundle time. The browser bundle refuses server, Prisma and ingestion imports. `src/static/reader.ts` loads content-addressed, public projections for query URLs. Both paths share the rules in `src/domain`, `src/lib/programming.ts` and `src/lib/premieres.ts`. Keep the pre-rendered default view and its browser query results in sync when changing a filter.
+
+`npm run build` remains database-independent. The separate `npm run static:build` is a data publication command. It writes to `out/current/public` via a staged release. Only this directory is public. The Worker handles health and missing URLs. The encrypted database, restore tests and deployment are confined to the opt-in ingestion job.
+
 ## Layers
 
 | Layer | Path | May depend on | Notes |

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { io } from "next/cache";
-import { Fragment, Suspense, type CSSProperties } from "react";
+import { Fragment, Suspense } from "react";
 
 import { MonthCalendar } from "@/components/schedule/MonthCalendar";
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -10,12 +10,12 @@ import { StripTooltip } from "@/components/slots/StripTooltip";
 import { WeekdayHourHeatmap } from "@/components/stats/Charts";
 import { ButtonLink } from "@/components/ui/controls";
 import { CountUp } from "@/components/ui/CountUp";
-import { FlagBadges, Notice, Skeleton, SkeletonBlock, WeekdayChip } from "@/components/ui/primitives";
+import { Notice, Skeleton, SkeletonBlock, WeekdayChip } from "@/components/ui/primitives";
 import { REGIONS, REGION_KEYS } from "@/domain/coverage";
 import { currentSeason, formatSeason, seasonOrdinal } from "@/domain/season";
-import { WEEKDAY_KEYS, WEEKDAY_LABELS, currentAnimeDate, formatIsoDateJa, toAnimeTime, weekdayOf } from "@/domain/time";
+import { WEEKDAY_KEYS, WEEKDAY_LABELS, currentAnimeDate } from "@/domain/time";
 import { pickFeaturedSlots } from "@/lib/featured-slots";
-import { episodeText, formatCoverage, formatDateTime, formatStartTime } from "@/lib/format";
+import { formatCoverage, formatDateTime } from "@/lib/format";
 import { websiteJsonLd } from "@/lib/seo";
 import { SITE_NAME } from "@/lib/site";
 import { getSchedule } from "@/server/queries/schedule";
@@ -23,6 +23,7 @@ import { getSlotStripTitles, listSlots, type StripTitles } from "@/server/querie
 import { getSeasonStats, statsFilter } from "@/server/queries/stats";
 import { coverageDates, getDatasetStatus } from "@/server/queries/status";
 
+import { Today } from "./Today";
 import styles from "./home.module.css";
 
 /** The title and description come from the root layout; the home page names its canonical URL. */
@@ -116,7 +117,6 @@ async function OnAirPanel() {
   await io();
   const now = new Date();
   const today = currentAnimeDate(now);
-  const nowMinute = toAnimeTime(now).animeMinute;
   let items;
   try {
     ({ items } = await getSchedule({ from: today, days: 1, region: "kanto", channelSlug: null, rerun: "exclude", allKinds: false }));
@@ -127,49 +127,7 @@ async function OnAirPanel() {
       </aside>
     );
   }
-  const upcoming = items.filter((item) => item.animeStartMinute + item.durationMinutes > nowMinute).slice(0, 8);
-  return (
-    <aside className={styles.onAir} aria-labelledby="onair-title">
-      <div className={styles.onAirHead}>
-        <h2 id="onair-title" className={styles.onAirTitle}>
-          今日のこれからの新作
-        </h2>
-        <span className={styles.onAirMeta}>
-          {formatIsoDateJa(today, { withWeekday: true })}・関東地上波
-        </span>
-      </div>
-      {upcoming.length === 0 ? (
-        <p className={styles.onAirEmpty}>本日（5時切替）の関東地上波の新作放送は終了しました。</p>
-      ) : (
-        <ol role="list" className={styles.onAirList} style={{ "--rows": Math.ceil(upcoming.length / 2) } as CSSProperties}>
-          {upcoming.map((item) => {
-            const live = item.animeStartMinute <= nowMinute;
-            return (
-              <li key={item.id} className={styles.onAirItem}>
-                <span className={styles.onAirTime}>
-                  {formatStartTime(item.animeStartMinute, "anime")}
-                  {live ? <span className={styles.live}>放送中</span> : null}
-                </span>
-                <span className={styles.onAirChannel}>{item.channelShortName}</span>
-                <span className={styles.onAirMain}>
-                  <Link href={`/titles/${item.titleSlug}`} className={styles.onAirName}>
-                    {item.titleName}
-                  </Link>
-                  <span className={styles.onAirSub}>
-                    {episodeText(item.episodeNumber, item.episodeLabel)}
-                    <FlagBadges flagNew={item.flagNew} flagFinal={item.flagFinal} compact />
-                  </span>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      <Link href={`/schedule?day=${WEEKDAY_KEYS[weekdayOf(today)]}`} className={styles.onAirMore}>
-        今日の番組表をすべて見る →
-      </Link>
-    </aside>
-  );
+  return <Today now={now} items={items} />;
 }
 
 /** Month calendar: every day links to its programme guide. */

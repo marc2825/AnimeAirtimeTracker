@@ -5,6 +5,7 @@ import { currentSeason, seasonId, shiftSeason } from "../src/domain/season";
 import { LEAKY_FRAGMENTS } from "./status-fixture";
 
 // Fixtures: one recorded anime day (Mon 2026-11-16) for TOKYO MX, BS11 and Fuji TV, plus 11 titles.
+const snapshot = process.env.E2E_STATIC === "true";
 const FIXTURE_WEEK = "/schedule?week=2026-11-16&day=mon";
 
 test("home renders the main entry points", async ({ page }) => {
@@ -414,6 +415,11 @@ test("health endpoint reports fresh data without internal detail", async ({ requ
 // Playwright's javaScriptEnabled: false still parses <noscript> as raw text, so check the served HTML instead.
 test("data pages carry a noscript notice instead of loading forever without JavaScript", async ({ request }) => {
   const html = await (await request.get("/search")).text();
+  if (snapshot) {
+    expect(html).toContain("<noscript>表示は標準条件です。検索・絞り込みには JavaScript が必要です。</noscript>");
+    expect(html).not.toContain('hidden id="S:');
+    return;
+  }
   expect(html).toMatch(/<noscript><p[^>]*>このページのデータを表示するには、JavaScriptを有効にしてください。<\/p><\/noscript>/);
 });
 
@@ -491,6 +497,13 @@ test("web analytics: one same-origin script and one page view per page, without 
   page.on("console", (message) => {
     if (/content[- ]security[- ]policy/i.test(message.text())) cspErrors.push(message.text());
   });
+  if (snapshot) {
+    await page.goto("/privacy");
+    await expect(page.getByRole("heading", { name: "アクセス解析", exact: true })).toBeVisible();
+    await expect(page.locator('script[src*="/_vercel/"]')).toHaveCount(0);
+    expect(cspErrors).toEqual([]);
+    return;
+  }
   // There is no Vercel endpoint locally: stand in for the script and record the page views the page reports.
   await page.route("**/_vercel/insights/script.js", (route) =>
     route.fulfill({
@@ -588,9 +601,16 @@ test("comparisons: two sides side by side, and slots chosen in the URL", async (
 
 test("a shared title response keeps its clean canonical and live status comes from one public request", async ({ page, request }) => {
   const first = await request.get("/titles/8053");
-  expect(first.headers()["cache-control"]).toContain("s-maxage=3600");
   const repeat = await request.get("/titles/8053?from=search");
-  expect(repeat.headers()["x-nextjs-cache"]).toBe("HIT");
+  if (snapshot) {
+    expect(first.headers()["x-airtime-worker"]).toBeUndefined();
+    expect(repeat.headers()["x-airtime-worker"]).toBeUndefined();
+    expect(await repeat.text()).toEqual(await first.text());
+    expect(await first.text()).not.toMatch(/hidden id="S:|<template id="B:/);
+  } else {
+    expect(first.headers()["cache-control"]).toContain("s-maxage=3600");
+    expect(repeat.headers()["x-nextjs-cache"]).toBe("HIT");
+  }
   expect(await repeat.text()).toMatch(/<link rel="canonical" href="[^"]*\/titles\/8053"/);
 
   const live = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/live");

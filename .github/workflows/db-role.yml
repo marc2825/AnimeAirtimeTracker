@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   role:
-    if: github.event_name == 'workflow_dispatch' || vars.WEB_DB_ROLE != ''
+    if: github.event_name == 'workflow_dispatch' || vars.STATIC_PIPELINE != 'true' && vars.WEB_DB_ROLE != ''
     runs-on: ubuntu-latest
     # The owner connection string lives in this environment, which only main can use; until it is set there,
     # the repository secret of the same name is used.

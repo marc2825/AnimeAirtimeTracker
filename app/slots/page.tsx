@@ -1,3 +1,4 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
@@ -40,20 +41,20 @@ export default function SlotsPage({ searchParams }: PageProps<"/slots">) {
   );
 }
 
-async function SlotsContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+const SlotsContent = queryView(async function SlotsContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const params = await searchParams;
   const kindParam = single(params, "kind");
   const kind = kindParam === "source" ? "SOURCE_LABEL" : kindParam === "inferred" ? "INFERRED" : kindParam === "official" ? "OFFICIAL" : null;
   const channel = parseSlug(single(params, "channel"));
   return <SlotsList kind={kind} channel={channel} />;
-}
+});
 
 /**
  * The rendered list is cached per (kind, channel): with 866 slots, rendering cost more than the cached data
  * reads (0.23 s per request, measured 2026-11-22). A database failure throws out of the cache to the route's
  * error page, so an outage is never cached as content.
  */
-async function SlotsList({ kind, channel }: { kind: SlotSummary["kind"] | null; channel: string | null }) {
+const SlotsList = queryView(async function SlotsList({ kind, channel }: { kind: SlotSummary["kind"] | null; channel: string | null }) {
   "use cache";
   datasetCacheProfile();
   const current = { kind: kind === "SOURCE_LABEL" ? "source" : kind === "INFERRED" ? "inferred" : kind === "OFFICIAL" ? "official" : undefined, channel: channel ?? undefined };
@@ -177,7 +178,7 @@ async function SlotsList({ kind, channel }: { kind: SlotSummary["kind"] | null; 
       <StripTooltip />
     </>
   );
-}
+});
 
 /** Inferred slots by channel, Tokyo first (`tokyoFirstRank`); within a channel by weekday and time. */
 function groupByChannel(slots: SlotSummary[]): { slug: string | null; name: string; items: SlotSummary[] }[] {

@@ -1,3 +1,4 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
 import { io } from "next/cache";
 import { Suspense } from "react";
@@ -57,7 +58,7 @@ export default function SchedulePage({ searchParams }: PageProps<"/schedule">) {
   );
 }
 
-async function ScheduleContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+const ScheduleContent = queryView(async function ScheduleContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const params = await searchParams;
   await io(); // "today" must be computed per request, never baked into a prerender
   const current = flattenParams(params);
@@ -266,4 +267,4 @@ async function ScheduleContent({ searchParams }: { searchParams: Promise<RawSear
       </p>
     </div>
   );
-}
+});
