@@ -171,27 +171,35 @@ export async function getSlotDetail(slug: string): Promise<SlotDetail | null> {
   const slot = await db().slot.findUnique({
     where: { slug },
     include: {
-      homeChannel: true,
-      seasons: { orderBy: { seasonOrdinal: "asc" }, select: SEASON_POSITION },
-      memberships: { include: { title: true, channel: true } }
+      homeChannel: { select: { slug: true, name: true, shortName: true } },
+      seasons: { orderBy: { seasonOrdinal: "asc" }, select: SEASON_POSITION }
     }
   });
   if (!slot) return null;
 
-  const memberIds = slot.memberships.map((m) => m.titleId);
+  type Member = SlotDetail["members"][number] & { titleId: number };
+  const members = await db().$queryRaw<Member[]>`
+    SELECT m."titleId", t.slug, t.name, m.method::text, m.confidence::text, m.evidence,
+           m."firstStartAt", m."seasonOrdinal", c."shortName" AS "channelShortName"
+    FROM "SlotMembership" m JOIN "Title" t ON t.id = m."titleId"
+    LEFT JOIN "Channel" c ON c.id = m."channelId"
+    WHERE m."slotId" = ${slot.id}
+    ORDER BY m."firstStartAt" DESC NULLS LAST, m.id
+  `;
+  const memberIds = members.map((m) => m.titleId);
   const broadcasts =
     slot.homeChannelId === null || memberIds.length === 0
       ? []
       : await db().broadcast.findMany({
           where: { titleId: { in: memberIds }, channelId: slot.homeChannelId, deleted: false, missingSince: null, isRerun: false },
-          select: { titleId: true, channelId: true, animeDate: true, animeWeekday: true, animeStartMinute: true, durationMinutes: true, startAt: true, isRerun: true, deleted: true }
+          select: { titleId: true, animeDate: true, animeWeekday: true, animeStartMinute: true, durationMinutes: true, startAt: true }
         });
-  let positions = computeTitlePositions(broadcasts.map((b) => ({ ...b, animeDate: dbDateToIsoDate(b.animeDate) })));
+  let positions = computeTitlePositions(broadcasts.map((b) => ({ ...b, channelId: slot.homeChannelId!, deleted: false, isRerun: false, animeDate: dbDateToIsoDate(b.animeDate) })));
   const anchor = slot.seasons.at(-1);
   if (slot.kind === "INFERRED" && anchor) {
     positions = positions.filter((p) => p.weekday === anchor.animeWeekday && p.startMinute === anchor.animeStartMinute);
   }
-  const titleById = new Map(slot.memberships.map((m) => [m.titleId, m.title]));
+  const titleById = new Map(members.map((m) => [m.titleId, m]));
   const seasonRows = new Map(slot.seasons.map((s) => [s.seasonOrdinal, s]));
   const ordinals = [...new Set([...positions.map((p) => p.seasonOrdinal), ...slot.seasons.map((s) => s.seasonOrdinal)])].sort((a, b) => a - b);
 
@@ -236,14 +244,14 @@ export async function getSlotDetail(slug: string): Promise<SlotDetail | null> {
     byYearMap.set(year, (byYearMap.get(year) ?? new Set<number>()).add(position.titleId));
   }
 
-  const relatedRows =
-    memberIds.length === 0
-      ? []
-      : await db().slotMembership.groupBy({ by: ["slotId"], where: { titleId: { in: memberIds }, slotId: { not: slot.id } }, _count: { titleId: true } });
-  const relatedSlots = relatedRows.length
-    ? await db().slot.findMany({ where: { id: { in: relatedRows.map((r) => r.slotId) } }, select: { id: true, slug: true, name: true, kind: true } })
-    : [];
-  const sharedBySlot = new Map(relatedRows.map((r) => [r.slotId, r._count.titleId]));
+  const relatedSlots = memberIds.length === 0 ? [] : await db().$queryRaw<SlotDetail["related"]>`
+    SELECT s.slug, s.name, s.kind::text, COUNT(*)::int AS shared
+    FROM "SlotMembership" source
+    JOIN "SlotMembership" m ON m."titleId" = source."titleId" AND m."slotId" <> source."slotId"
+    JOIN "Slot" s ON s.id = m."slotId"
+    WHERE source."slotId" = ${slot.id}
+    GROUP BY s.id
+  `;
   const profile = creditProfileOf(slot.creditProfile);
   const similarRows =
     profile && profile.similar.length > 0
@@ -266,21 +274,9 @@ export async function getSlotDetail(slug: string): Promise<SlotDetail | null> {
     ruleVersion: slot.ruleVersion,
     computedAt: slot.computedAt,
     timeline,
-    members: slot.memberships
-      .map((m) => ({
-        slug: m.title.slug,
-        name: m.title.name,
-        method: m.method,
-        confidence: m.confidence,
-        evidence: m.evidence,
-        firstStartAt: m.firstStartAt,
-        seasonOrdinal: m.seasonOrdinal,
-        channelShortName: m.channel?.shortName ?? null
-      }))
-      .sort((a, b) => (b.firstStartAt?.getTime() ?? 0) - (a.firstStartAt?.getTime() ?? 0)),
+    members,
     byYear: [...byYearMap.entries()].sort(([a], [b]) => a - b).map(([year, titles]) => ({ year, titles: titles.size })),
     related: relatedSlots
-      .map((s) => ({ slug: s.slug, name: s.name, kind: s.kind, shared: sharedBySlot.get(s.id) ?? 0 }))
       .sort((a, b) => b.shared - a.shared || a.name.localeCompare(b.name, "ja"))
       .slice(0, 8),
     credits: profile

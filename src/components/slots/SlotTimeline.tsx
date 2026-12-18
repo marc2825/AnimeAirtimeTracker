@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 
 import { QUARTER_LABELS } from "@/domain/season";
@@ -47,7 +49,7 @@ export function SlotTimeline({ seasons }: { seasons: TimelineSeason[] }) {
                 <ul role="list" className={styles.titles}>
                   {entry.titles.map((title) => (
                     <li key={title.slug} className={`${styles.title} ${title.continuesFromPrevious ? styles.titleContinued : ""}`}>
-                      <Link href={`/titles/${title.slug}`} className={styles.titleLink}>
+                      <Link prefetch={false} href={`/titles/${title.slug}`} className={styles.titleLink}>
                         {title.name}
                       </Link>
                       <span className={styles.titleMeta}>

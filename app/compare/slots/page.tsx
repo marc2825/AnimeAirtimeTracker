@@ -13,7 +13,7 @@ import { formatDateTime, formatSeasonOrdinal } from "@/lib/format";
 import type { RawSearchParams } from "@/lib/search-params";
 import { absoluteUrl } from "@/lib/site";
 import { getSlotDetail, listSlots, type SlotDetail } from "@/server/queries/slots";
-import { getDatasetStatus } from "@/server/queries/status";
+import { getImportFreshness } from "@/server/queries/status";
 
 import styles from "../compare.module.css";
 
@@ -58,7 +58,7 @@ async function CompareContent({ searchParams }: { searchParams: Promise<RawSearc
   let details: (SlotDetail | null)[];
   let dataset;
   try {
-    [all, details, dataset] = await Promise.all([listSlots(), Promise.all(requested.map((slug) => getSlotDetail(slug))), getDatasetStatus().catch(() => null)]);
+    [all, details, dataset] = await Promise.all([listSlots(), Promise.all(requested.map((slug) => getSlotDetail(slug))), getImportFreshness().catch(() => null)]);
   } catch {
     return <Notice tone="danger" title="放送枠を読み込めませんでした">時間をおいて再読み込みしてください。</Notice>;
   }

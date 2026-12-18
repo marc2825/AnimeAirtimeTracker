@@ -89,6 +89,7 @@ export function ScheduleGrid({ items, channels, animeDate, clock }: { items: Sch
                   return (
                     <Link
                       key={item.id}
+                      prefetch={false}
                       href={`/titles/${item.titleSlug}`}
                       className={`${styles.cell} ${itemTone(item)} ${compact ? styles.cellCompact : ""}`}
                       style={{

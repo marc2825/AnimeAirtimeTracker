@@ -189,6 +189,7 @@
 
 .histories {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -221,8 +222,8 @@
   vertical-align: top;
 }
 
-.table td.mono,
-.table td:first-child {
+.table td:first-child,
+.table td:nth-child(2) {
   white-space: nowrap;
 }
 

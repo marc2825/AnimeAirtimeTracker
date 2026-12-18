@@ -17,12 +17,28 @@ export interface DatasetStatus {
 
 const DATA_COMMANDS = ["season", "backfill", "recent", "update", "channels", "fixtures"];
 
+/** The banner, exports and health monitor only need this timestamp, never the site-wide counts. */
+export async function getImportFreshness() {
+  "use cache";
+  datasetCacheProfile();
+  const run = await db().importRun.findFirst({
+    where: { status: "SUCCEEDED", command: { in: DATA_COMMANDS } },
+    orderBy: { finishedAt: "desc" },
+    select: { finishedAt: true }
+  });
+  return { lastSuccessAt: run?.finishedAt ?? null };
+}
+
 export async function getDatasetStatus(): Promise<DatasetStatus> {
+  const [freshness, details] = await Promise.all([getImportFreshness(), getStatusDetails()]);
+  return { ...freshness, ...details };
+}
+
+async function getStatusDetails(): Promise<Omit<DatasetStatus, "lastSuccessAt">> {
   "use cache";
   datasetCacheProfile();
   const prisma = db();
-  const [lastSuccess, coverage, broadcasts, titles, channels, slots, recentRuns, aired, subtitled] = await Promise.all([
-    prisma.importRun.findFirst({ where: { status: "SUCCEEDED", command: { in: DATA_COMMANDS } }, orderBy: { finishedAt: "desc" } }),
+  const [coverage, broadcasts, titles, channels, slots, recentRuns, aired, subtitled] = await Promise.all([
     prisma.coverageWindow.aggregate({ _min: { rangeStart: true }, _max: { rangeEnd: true } }),
     prisma.broadcast.count({ where: { deleted: false, missingSince: null } }),
     prisma.title.count(),
@@ -37,7 +53,6 @@ export async function getDatasetStatus(): Promise<DatasetStatus> {
     prisma.title.count({ where: { broadcasts: { some: {} }, subtitlesFetchedAt: { not: null } } })
   ]);
   return {
-    lastSuccessAt: lastSuccess?.finishedAt ?? null,
     coverage: coverage._min.rangeStart && coverage._max.rangeEnd ? { start: coverage._min.rangeStart, end: coverage._max.rangeEnd } : null,
     totals: { broadcasts, titles, channels, slots },
     subtitles: { done: subtitled, total: aired },

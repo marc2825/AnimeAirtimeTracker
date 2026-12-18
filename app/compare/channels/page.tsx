@@ -17,7 +17,7 @@ import { buildHref, single, type RawSearchParams } from "@/lib/search-params";
 import { absoluteUrl } from "@/lib/site";
 import { getPairComparison, sideFilter } from "@/server/queries/compare";
 import { getSeasonStats, getSeasonTrend } from "@/server/queries/stats";
-import { getCoveredSeasonOrdinals, getDatasetStatus } from "@/server/queries/status";
+import { getCoveredSeasonOrdinals, getImportFreshness } from "@/server/queries/status";
 
 import styles from "../compare.module.css";
 
@@ -82,7 +82,7 @@ async function CompareContent({ searchParams }: { searchParams: Promise<RawSearc
     getSeasonTrend(sideFilter(a), seasonFromOrdinal(covered[0]!), latest),
     getSeasonTrend(sideFilter(b), seasonFromOrdinal(covered[0]!), latest),
     getPairComparison(season, a, b),
-    getDatasetStatus().catch(() => null)
+    getImportFreshness().catch(() => null)
   ]);
 
   const range = seasonDateRange(season);

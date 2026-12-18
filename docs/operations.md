@@ -8,7 +8,8 @@ Production runs on option A below (Vercel Hobby + Neon Free + GitHub Actions) si
 | --- | --- | --- |
 | `DATABASE_URL` | web runtime | PostgreSQL connection string. On Neon: the **pooled** URL of the read-only `web_readonly` role. Not needed at build time. |
 | `DIRECT_DATABASE_URL` | migrations, ingest job | Owner role, **non-pooled** URL. Used by `prisma migrate` and ingestion (its advisory lock is session-scoped and breaks behind a transaction pooler). Falls back to `DATABASE_URL` locally. |
-| `SITE_URL` | web runtime | Public origin for canonical URLs, sitemap, Open Graph (e.g. `https://example.jp`) |
+| `ALLOW_APPLEBOT` | build (optional) | Set to `true` to [lift the temporary crawl pause](#temporary-applebot-pause). |
+| `SITE_URL` | build and web runtime | Public origin for canonical URLs, sitemap, Open Graph (e.g. `https://example.jp`) |
 | `SYOBOI_USER_AGENT` | ingest job only | `AnimeAirtimeTracker/<version> (+<info page with contact>)` — required, validated. Production: `…/about#contact` (contact via GitHub Issues / private advisory) |
 | `SYOBOI_MIN_INTERVAL_MS` | ingest job | default 3000, minimum 1000 |
 | `TEST_DATABASE_URL` | dev/CI | disposable DB for `test:db` and E2E (name must contain `test`) |
@@ -34,6 +35,8 @@ npm run dev
 Any PostgreSQL ≥ 16 works instead of the embedded one (Docker, Homebrew, managed) — point `DATABASE_URL` at it.
 
 ## Deployment (recommendation)
+
+These options document the original hosting decision. A future move toward static delivery is a separate project. See the [route inventory and measurements](performance.md#静的配信に向けた引き継ぎ) for current dependencies.
 
 Facts that drive the choice (checked 2026-11-19): the app relies on Next.js 16 Cache Components; the whole dataset for 11 seasons is **62 MB** (≈5 MB per season; on 2026-11-21, 2000 winter – 2026 autumn is ≈ 370 MB of the 1 GB Neon Free branch limit); traffic is read-only; ingestion runs ~5 short jobs per day.
 
@@ -97,10 +100,10 @@ Actions logs of a public repository are public: the workflows mask the database 
 ## Monitoring
 
 - `/status`: last success, coverage window, last 12 runs, staleness warning after 48 h.
-- `/api/health` returns `200` when the last successful import is at most 48 h old and `503` when it is older, missing or the status read fails. Like `/status`, it checks the age at request time. The HTTP response has `Cache-Control: no-store`, but the underlying `getDatasetStatus()` result can be cached. A `200` alone cannot confirm live database connectivity. Check Neon compute state and Vercel logs for read errors when investigating an outage.
+- `/api/health` returns `200` when the last successful import is at most 48 h old and `503` when it is older, missing or the status read fails. Like `/status`, it checks the age at request time. The HTTP response has `Cache-Control: no-store`, but the underlying `getImportFreshness()` result can be cached. A `200` alone cannot confirm live database connectivity. Check Neon compute state and Vercel logs for read errors when investigating an outage.
 - `monitor.yml` (daily 03:17 UTC): fails when `/api/health` is not `200`, and keeps the scheduled workflows enabled. Set the repository variable `SITE_URL` if the site moves off the Vercel domain.
 - GitHub Actions failure notifications for `ingest.yml`, `monitor.yml`, `backup.yml` and `audit.yml` (sent to the account that last changed their `schedule`; enable "Actions" notifications in GitHub settings). These and `codeql.yml` are kept enabled by the `monitor.yml` keepalive.
-- Every page shows a notice under the header when the data is older than 48 h (same threshold as `/status` and `/api/health`).
+- The browser reads `/api/live` after hydration and refreshes hourly in a visible tab. The public response can be cached for 60 seconds in the browser and 300 seconds in shared caches using standard [Cache-Control](https://vercel.com/docs/caching/cache-control-headers). The warning uses the same 48 h threshold on that snapshot. An open page can lag the monitor. On failure, the footer reports unavailable status and the browser retries after five minutes. Errors return 503 with `no-store`. Monitor `/api/health` directly.
 - Hosting provider logs for 5xx: Vercel → project → Logs (runtime logs are kept only briefly on Hobby; check the current retention on Vercel's pricing page).
 
 ### Independent uptime monitor (owner task)
@@ -171,6 +174,23 @@ Options for later (owner decisions):
 
 ## Usage and limits
 
+### CPU and database budget
+
+See the [2026-12-18 measurements, assumptions and reproduction steps](performance.md). Compare Vercel Usage totals, including middleware, with the same 12-hour windows in Observability. Check the remaining allowance immediately after release and again after 1, 6 and 12 hours. Then log daily increments alongside [Neon transfer](#transfer-monitoring) for a week.
+
+- A 30-day allowance of four CPU hours works out to 480 s/day. Aim for 240 s/day or less for two hours. In the current window use the smaller of that target and remaining seconds divided by days until allowance returns. Check actual Usage dates and watch for the 75% warning.
+- Break down requests by bot, path, query, cache status, and HTML vs RSC/prefetch. Compare sum of Active CPU, invocations and CPU/invocation by route, including `/api/live`. Track throttle, p75 response time, memory, cold starts and errors. Check ISR Reads/Writes in **units** by path, Fast Origin Transfer and Fast Data Transfer. One generated path can write multiple files in [8 KB units](https://vercel.com/docs/incremental-static-regeneration/limits-and-pricing). Project each daily slope against the actual remaining allowance.
+- Check a known title and slot after the next successful ingestion and a later request past the one-hour interval. Confirm canonical, JSON-LD, schedule times, stale warning and health. If generation costs, ISR writes, errors or stale content increase, revert the follow-up history-table styling and E2E assertion first, then revert the web rendering change (`git revert 5d6fa29` if the original commits were retained). Run the checks and redeploy through the usual release process. To undo the query changes too, revert `d639042` after the web change. The Applebot rule can stay active independently. If the PR was squash-merged, use the corresponding patch from the PR or revert the squash as a whole and reapply the crawl pause if still needed. No schema rollback or cache-warming crawl is needed.
+- Check Neon CU-hours, active time and gaps between queries alongside egress. Idle time enables [scale to zero](https://neon.com/docs/introduction/scale-to-zero). Avoid extra uptime polls and scheduled cache warming. Repeated misses, jobs, monitoring and backups can all wake the compute.
+
+### Temporary Applebot pause
+
+The default build of `app/robots.ts` asks only Applebot to stop crawling. This can delay discovery in Apple search products. [Applebot-Extended](https://support.apple.com/en-us/119829) controls training use and does not crawl. Other crawlers retain the query-string and `/api/` exclusions.
+
+1. After deployment check `/robots.txt` on the production host. Allow for crawler caching and previously queued requests. Track requests and CPU separately in matching 12-hour windows. A user agent alone cannot establish identity or CPU attribution.
+2. If exhaustion is imminent and traffic persists, the owner can temporarily add a [Vercel Firewall custom rule](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules) within the free allowance. Scope it to the production host, User-Agent containing `Applebot/` and paths starting with `/titles/` or `/slots/`. Check the matches before selecting Deny. Leave robots.txt, assets and other bots reachable. Remove the rule as soon as the crawler backs off.
+3. After seven days below 2 projected CPU hours/month (under 240 s/day for a 30-day period) and 130 MB/day Neon egress, check that the remaining CPU, ISR and transfer budgets can cover a trial. Set `ALLOW_APPLEBOT=true` at build time and redeploy. Verify only the wildcard rules remain. Compare the next 12 hours with the same hours before release. Remove the variable and redeploy if the pace threatens 4 hours/month or the remaining allowance.
+
 Both providers are on free plans (see Deployment for the figures known at setup); confirm current limits on their pricing pages before relying on a number.
 
 | Where | What to watch | Where to see it | Notification |
@@ -187,9 +207,9 @@ Free-plan limits that apply (checked 2026-11-24 on the providers' pages):
 | Neon network transfer (egress) | 5 GB per billing period | [Limit reached on 2026-12-16](#transfer-monitoring) | compute suspended until the next period: site down |
 | Neon compute | 100 CU-hours per month (scale to zero after 5 min, fixed) | ≈ 1 CU-hour/day observed (2026-11-19 → 24, including the backfill) ≈ 30/month | compute suspended until the next period |
 | Neon storage | 1 GB (logical size) | 390 MB on 2026-11-24; growth ≈ 0.1 GB/year (airings, their `CREATED` revisions, raw payloads) | inserts and updates fail; reads keep working |
-| Vercel Active CPU | 4 hours per month | not readable from the CLI; check Vercel → Usage | Hobby project paused for 30 days, no automatic resume |
+| Vercel Active CPU | [4 hours](https://vercel.com/docs/plans/hobby) | 75% warning on 2026-12-18. See [CPU budget](#cpu-and-database-budget). | Check Usage for recovery dates. |
 | Vercel Fast Origin Transfer | 10 GB per month | dynamic page parts streamed from the function; `/slots` is the largest (≈ 330 KB compressed) | same |
-| Vercel function invocations / edge requests | 1M / 1M per month | far below at current traffic | same |
+| Vercel function invocations / edge requests | 1M / 1M per month | 12-hour sample on 2026-12-18 projects to 336k invocations and 372k CDN requests in 30 days | same |
 | Vercel Runtime Cache (`use cache: remote`) | 1M reads / 200K writes per month, items ≤ 2 MB | not used | cache paused, not the site |
 
 The November 24 estimates projected ≈ 1.1–1.3 GB/month after the changes. Actual usage exceeded this estimate.

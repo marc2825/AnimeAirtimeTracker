@@ -227,7 +227,7 @@ async function TitleResults({ filter, query, sort, page, href, channelName }: { 
                 <span className="mono">{formatAnimeMinute(row.modalMinute)}</span>
               </span>
               <span className={styles.titleMain}>
-                <Link href={`/titles/${row.slug}`} className={styles.titleName}>
+                <Link prefetch={false} href={`/titles/${row.slug}`} className={styles.titleName}>
                   {row.name}
                 </Link>
                 <span className={styles.titleMeta}>
@@ -295,7 +295,7 @@ async function AiringResults({ filter, query, order, page, href, channelName }: 
                   <td className="mono">{formatAnimeMinute(row.animeStartMinute)}</td>
                   <td>{channelName(row.channelId)}</td>
                   <td>
-                    <Link href={`/titles/${row.titleSlug}`} className={styles.tableTitle}>
+                    <Link prefetch={false} href={`/titles/${row.titleSlug}`} className={styles.tableTitle}>
                       {row.titleName}
                     </Link>{" "}
                     <span className="muted mono">{episodeText(row.episodeNumber, row.episodeLabel)}</span>
@@ -347,7 +347,7 @@ async function SlotResults({ query, criteria, seasonLabel, ignoresAiringOnly }: 
           {matched.slice(0, 120).map(({ slot, position }) => (
             <li key={slot.slug} className={styles.slotRow}>
               <SlotKindBadge kind={slot.kind} />
-              <Link href={`/slots/${encodeURIComponent(slot.slug)}`} className={styles.tableTitle}>
+              <Link prefetch={false} href={`/slots/${encodeURIComponent(slot.slug)}`} className={styles.tableTitle}>
                 {slot.name}
               </Link>
               <span className="muted">

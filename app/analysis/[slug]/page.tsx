@@ -10,7 +10,7 @@ import { ExternalLink, PageHeader, Section, SkeletonBlock } from "@/components/u
 import { formatIsoDateJa } from "@/domain/time";
 import { formatDateTime } from "@/lib/format";
 import { SITE_NAME, SOURCE_NAME, SOURCE_URL } from "@/lib/site";
-import { getDatasetStatus } from "@/server/queries/status";
+import { getImportFreshness } from "@/server/queries/status";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd, datasetJsonLd } from "@/lib/seo";
 
@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: PageProps<"/analysis/[slug]">
 /** Time of the data the figures were computed from (request-time; the frame itself is prerendered). */
 async function DataTime() {
   await io();
-  const status = await getDatasetStatus().catch(() => null);
+  const status = await getImportFreshness().catch(() => null);
   return <>{status?.lastSuccessAt ? `${formatDateTime(status.lastSuccessAt)} 時点の取得データ` : "取得日時を読み込めませんでした"}</>;
 }
 

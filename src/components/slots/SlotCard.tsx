@@ -55,7 +55,7 @@ export function SlotCard({ slot, stripEnd, stripTitles }: { slot: SlotSummary; s
         <SlotKindBadge kind={slot.kind} />
         {slot.channel ? <span className={styles.channel}>{slot.channel.shortName}</span> : null}
       </div>
-      <Link href={`/slots/${encodeURIComponent(slot.slug)}`} className={styles.name}>
+      <Link prefetch={false} href={`/slots/${encodeURIComponent(slot.slug)}`} className={styles.name}>
         {slot.name}
       </Link>
       <p className={styles.position}>
@@ -79,7 +79,7 @@ export function SlotCard({ slot, stripEnd, stripTitles }: { slot: SlotSummary; s
       {latest && latestTitles.length > 0 ? (
         <p className={styles.latestTitles}>
           <span className={styles.latestSeason}>{latest.heading}</span>
-          <Link href={`/titles/${latestTitles[0]!.slug}`} className={styles.latestTitle}>
+          <Link prefetch={false} href={`/titles/${latestTitles[0]!.slug}`} className={styles.latestTitle}>
             {latestTitles[0]!.name}
           </Link>
           {latestTitles.length > 1 ? <span className={styles.latestMore}>ほか{latestTitles.length - 1}作品</span> : null}

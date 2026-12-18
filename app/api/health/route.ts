@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 
 import { dataAgeHours, isDataStale, STALE_AFTER_HOURS } from "@/domain/freshness";
-import { getDatasetStatus } from "@/server/queries/status";
+import { getImportFreshness } from "@/server/queries/status";
 
 /**
  * Freshness check for monitors: 200 while the last successful import is recent, 503 when it is stale or the
@@ -11,7 +11,7 @@ export async function GET() {
   await connection();
   const headers = { "Cache-Control": "no-store" };
   try {
-    const { lastSuccessAt } = await getDatasetStatus();
+    const { lastSuccessAt } = await getImportFreshness();
     const ageHours = dataAgeHours(lastSuccessAt);
     const ok = !isDataStale(lastSuccessAt);
     return Response.json(

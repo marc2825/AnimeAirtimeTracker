@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 import { GET } from "../../app/api/health/route";
-import { getDatasetStatus } from "./queries/status";
+import { getImportFreshness } from "./queries/status";
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
-vi.mock("./queries/status", () => ({ getDatasetStatus: vi.fn() }));
+vi.mock("./queries/status", () => ({ getImportFreshness: vi.fn() }));
 
-const readStatus = vi.mocked(getDatasetStatus, { partial: true });
+const readStatus = vi.mocked(getImportFreshness, { partial: true });
 
 afterEach(() => {
   vi.useRealTimers();

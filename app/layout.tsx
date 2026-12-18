@@ -1,12 +1,11 @@
 import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Noto_Sans_JP } from "next/font/google";
-import { Suspense, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
-import { NowAiring } from "@/components/layout/NowAiring";
+import { LiveLayout } from "@/components/layout/NowAiring";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
-import { StaleNotice } from "@/components/layout/StaleNotice";
 import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 
 import "@/styles/tokens.css";
@@ -59,16 +58,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           本文へスキップ
         </a>
         <SiteHeader />
-        <Suspense fallback={null}>
-          <StaleNotice />
-        </Suspense>
-        <Suspense fallback={null}>
-          <NowAiring />
-        </Suspense>
-        <main id="main" className={styles.main}>
-          {children}
-        </main>
-        <SiteFooter />
+        <LiveLayout>
+          <main id="main" className={styles.main}>
+            {children}
+          </main>
+          <SiteFooter />
+        </LiveLayout>
         {/* Vercel Web Analytics: page views only, no cookies. Counts client-side navigations too. See docs/operations.md. */}
         <Analytics />
       </body>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 
 import { DOMINANT_RULE_TEXT, SlotCredits } from "@/components/slots/SlotCredits";
 import { SlotTimeline } from "@/components/slots/SlotTimeline";
@@ -17,11 +17,23 @@ import { breadcrumbJsonLd, slotItemListJsonLd } from "@/lib/seo";
 
 import styles from "./slot.module.css";
 
+// Validate the static route without a build-time database. Real slugs are generated on demand.
+export const ensureStatic = "navigation";
+export function generateStaticParams() {
+  return [{ slug: "__build_only__" }];
+}
+
+const readSlot = cache(async (raw: string) => {
+  const slug = decodeURIComponent(raw);
+  if (slug === "__build_only__" || /[\s/\\?#%&]/.test(slug)) return null;
+  return getSlotDetail(slug);
+});
+
 export async function generateMetadata({ params }: PageProps<"/slots/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   let slot: Awaited<ReturnType<typeof getSlotDetail>>;
   try {
-    slot = await getSlotDetail(decodeURIComponent(slug));
+    slot = await readSlot(slug);
   } catch {
     // A database failure is not a missing slot: keep the metadata neutral (the page shows the error).
     return { title: "放送枠", robots: { index: false } };
@@ -64,7 +76,7 @@ function positionChanges(slot: SlotDetail) {
 
 async function SlotContent({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const slot = await getSlotDetail(decodeURIComponent(slug));
+  const slot = await readSlot(slug);
   if (!slot) notFound();
   // Hit rates for the experimental candidates; without them the candidates are not shown.
   const creditSummary = slot.credits ? await getCreditSummary().catch(() => null) : null;
@@ -205,7 +217,7 @@ async function SlotContent({ params }: { params: Promise<{ slug: string }> }) {
               {slot.members.map((member) => (
                 <tr key={member.slug}>
                   <td>
-                    <Link href={`/titles/${member.slug}`} className={styles.memberName}>
+                    <Link prefetch={false} href={`/titles/${member.slug}`} className={styles.memberName}>
                       {member.name}
                     </Link>
                   </td>
@@ -238,7 +250,7 @@ async function SlotContent({ params }: { params: Promise<{ slug: string }> }) {
             {slot.related.map((related) => (
               <li key={related.slug}>
                 <SlotKindBadge kind={related.kind} />
-                <Link href={`/slots/${encodeURIComponent(related.slug)}`}>{related.name}</Link>
+                <Link prefetch={false} href={`/slots/${encodeURIComponent(related.slug)}`}>{related.name}</Link>
                 <span className="muted">共通 {related.shared}作品</span>
               </li>
             ))}

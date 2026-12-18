@@ -26,7 +26,7 @@ export function ScheduleDayList({ items, clock, emptyLabel = "この日の該当
             </span>
             <span className={styles.channel}>{item.channelShortName}</span>
             <span className={styles.main}>
-              <Link href={`/titles/${item.titleSlug}`} className={styles.title}>
+              <Link prefetch={false} href={`/titles/${item.titleSlug}`} className={styles.title}>
                 {item.titleName}
               </Link>
               <span className={styles.sub}>

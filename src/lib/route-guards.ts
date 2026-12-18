@@ -4,14 +4,15 @@
  * `noindex`), so anything that can be decided from the URL alone is answered here with a real 404.
  *
  * Only syntax and fixed lists are checked: a well-formed ID that is not in the database still reaches the
- * page, which renders not-found (200 + noindex). The proxy must not query the database.
+ * page. On-demand static title responses return 404. Streamed responses can still be 200 + noindex.
+ * The proxy must not query the database.
  */
 import { isAnalysisSlug } from "@/analysis/slugs";
 import { FIRST_SEASON, TRACKED_CHANNELS } from "@/domain/coverage";
 import { currentSeason, parseSeasonId, seasonOrdinal, shiftSeason } from "@/domain/season";
 
 /** Syoboi Calendar TIDs: positive integers (7 digits leaves ample room). */
-const TITLE_ID = /^[1-9]\d{0,6}$/;
+export const TITLE_ID = /^[1-9]\d{0,6}$/;
 
 const CHANNEL_SLUGS = new Set(TRACKED_CHANNELS.map((channel) => channel.slug));
 
