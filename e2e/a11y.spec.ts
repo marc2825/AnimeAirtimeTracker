@@ -45,5 +45,21 @@ for (const theme of ["light", "dark"] as const) {
         expect(summary, `${path} in ${theme}`).toEqual([]);
       });
     }
+
+    // The current-time label is drawn only while the shown day is today, so the page list above never shows it.
+    test("schedule with the current-time label", async ({ page }) => {
+      await page.clock.setFixedTime(new Date("2026-11-16T22:00:00+09:00"));
+      await page.addInitScript((value) => {
+        try {
+          localStorage.setItem("theme", value);
+        } catch {}
+      }, theme);
+      await page.goto("/schedule?week=2026-11-16&day=mon");
+      await page.waitForLoadState("networkidle");
+      await expect(page.getByText("現在時刻")).toBeAttached();
+      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+      const summary = results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} × ${v.nodes[0]?.target.join(" ")} — ${v.help}`);
+      expect(summary, `current-time label in ${theme}`).toEqual([]);
+    });
   });
 }
