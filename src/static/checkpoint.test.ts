@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { advance, type Proof } from "../../scripts/static/evidence";
-import { budget } from "../../scripts/static/r2";
+import { budget } from "../../scripts/static/retention";
 import preview from "./preview";
 
 const previous: Proof = { generation: 4, parent: "earlier", evidence: {

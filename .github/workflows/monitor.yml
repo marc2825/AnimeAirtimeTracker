@@ -1,7 +1,7 @@
 # Daily checks for the production site. A failed run sends GitHub's failure notification.
 # - freshness: /api/health answers 503 when the last successful import is older than 48 h or the DB is unreadable.
 # - keepalive: GitHub disables scheduled workflows of a public repository after 60 days without activity;
-#   re-enabling them through the API resets that timer (ingestion writes to the database, not to the repository).
+#   independent monitoring also detects missing runs if GitHub stops the schedules.
 name: Monitor
 
 on:
@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   freshness:
+    if: vars.STATIC_PIPELINE != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -25,7 +26,6 @@ jobs:
           SITE: ${{ vars.SITE_URL || 'https://anime-airtime-tracker.vercel.app' }}
         run: |
           code=$(curl -A "AnimeAirtimeTracker-Monitor/1.0 (+https://github.com/$GITHUB_REPOSITORY)" -sS -o body.json -w '%{http_code}' --retry 3 --retry-delay 30 --retry-all-errors "$SITE/api/health" || true)
-          cat body.json 2>/dev/null; echo
           if [ "$code" != "200" ]; then echo "::error::/api/health returned $code"; exit 1; fi
 
   monthly:
@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/static/monthly.ts monitor
 
-  retention:
+  static:
     if: vars.STATIC_PIPELINE == 'true' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -58,12 +58,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Audit public access, locks and lifecycle
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - name: Verify the configured Worker and public data freshness
+        env:
+          SITE_URL: ${{ vars.STATIC_SITE_URL }}
+          WORKER_NAME: ${{ vars.STATIC_WORKER_NAME }}
+          SNAPSHOT_BUCKET: ${{ vars.SNAPSHOT_BUCKET }}
+        run: node scripts/static/operations.ts health
+      - name: Audit public access, locks, lifecycle, R2 archive age and storage
+        if: "!cancelled()"
         env:
           R2_POLICY_READ_TOKEN: ${{ secrets.R2_POLICY_READ_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SNAPSHOT_BUCKET: ${{ vars.SNAPSHOT_BUCKET }}
-        run: node scripts/static/policy.mjs check
+        run: node scripts/static/policy.mjs monitor
 
   keepalive:
     runs-on: ubuntu-latest
@@ -76,6 +86,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for workflow in ingest.yml monitor.yml backup.yml audit.yml codeql.yml db-role.yml; do
-            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable"
+            path="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow"
+            state=$(gh api "$path" --jq .state)
+            if [[ "$state" != active && "$state" != disabled_inactivity ]]; then
+              echo "::warning::Leaving $workflow disabled ($state)"
+              continue
+            fi
+            gh api -X PUT "$path/enable"
             echo "enabled $workflow"
           done
+
+  heartbeat:
+    needs: [static, monthly, keepalive]
+    if: "!cancelled() && vars.STATIC_PIPELINE == 'true' && github.ref == 'refs/heads/main'"
+    permissions:
+      contents: read
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - name: Report the combined daily result to the independent watchdog
+        env:
+          RESULT: ${{ needs.static.result == 'success' && needs.monthly.result == 'success' && needs.keepalive.result == 'success' && 'success' || 'failure' }}
+          HEARTBEAT_URL: ${{ secrets.MONITOR_HEARTBEAT_URL }}
+        run: node scripts/static/operations.ts heartbeat

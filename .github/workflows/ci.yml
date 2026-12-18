@@ -73,6 +73,17 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: npm run test:e2e:static
+      - name: Verify the static checkpoint using only E2E fixtures and a disposable key
+        env:
+          PG_IMAGE: ${{ github.run_attempt == '1' && 'mirror.gcr.io/library' || 'docker.io/library' }}/postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/anime_airtime_tracker_test
+          VERIFY_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/verify_static_test
+        run: |
+          node --input-type=module -e 'import pg from "pg"; const c = new pg.Client({connectionString: process.env.DATABASE_URL}); await c.connect(); await c.query("CREATE DATABASE verify_static_test"); await c.query("CREATE DATABASE unpack_static_test"); await c.end()'
+          SNAPSHOT_KEY=$(openssl rand -hex 32)
+          export SNAPSHOT_KEY
+          node_modules/.bin/tsx scripts/static/state.ts pack
+          DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/unpack_static_test node_modules/.bin/tsx scripts/static/state.ts unpack
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { AwsClient } from "aws4fetch";
 import { XMLParser } from "fast-xml-parser";
 import { digest } from "./files";
+import { budget } from "./retention";
 
 async function request(key: string, method = "GET", body?: Buffer, match?: string) {
   const { CLOUDFLARE_ACCOUNT_ID: account, SNAPSHOT_BUCKET: bucket, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY } = process.env;
@@ -45,24 +46,6 @@ export async function retain(key: string, bytes: Buffer, monthly = false) {
   } else checked(existing);
   if (monthly) return;
   if (digest((await get(key))!.bytes) !== digest(bytes)) throw new Error("History collision");
-}
-
-type Item = { Key: string; Size: number; LastModified: string };
-export function budget(items: Item[], extraBytes: number, now = Date.now()) {
-  let bytes = extraBytes;
-  const counts = { history: 0, monthly: 0, failed: 0 };
-  for (const item of items) {
-    bytes += Number(item.Size);
-    const group = item.Key.split("/")[0];
-    if (group !== "history" && group !== "monthly" && group !== "failed") continue;
-    counts[group]++;
-    const age = (now - Date.parse(item.LastModified)) / 86400000;
-    if (!Number.isFinite(age) || age > (group === "monthly" ? 93 : 10)) throw new Error("Check R2 lifecycle: expired objects");
-  }
-  if (!Number.isSafeInteger(bytes) || bytes > 9_000_000_000 || counts.history >= 48 || counts.failed >= 10 || counts.monthly >= 5) {
-    throw new Error("R2 safety limit reached. Check lifecycle, storage and generation count");
-  }
-  return { ...counts, projectedBytes: bytes };
 }
 
 export async function inventory(extraBytes = 0) {

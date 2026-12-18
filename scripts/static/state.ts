@@ -161,12 +161,9 @@ async function run(command: string) {
   if (command === "monthly") {
     const month = process.argv[3] ?? "";
     if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Missing UTC month");
-    const bytes = (await get(liveKey))!.bytes;
-    const { dump } = decode(bytes);
-    // Only encrypt a current object that this run has actually restored and checked.
-    if (!["previous.bin", "next.bin"].some(name => existsSync(path(name)) && bytes.equals(readFileSync(path(name))))) {
-      throw new Error("Unverified monthly source");
-    }
+    // pull issues a bound ticket only after verifying the restore. A later R2 outage
+    // must not prevent an independent GitHub archive of that verified snapshot.
+    const { dump } = decode(prior().bytes);
     execFileSync("openssl", ["cms", "-encrypt", "-binary", "-aes256", "-outform", "DER", "-out", "static.dump.cms",
       ".github/backup/backup-cert.pem"], { input: dump, env: { NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH } });
     return;

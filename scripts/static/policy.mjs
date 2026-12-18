@@ -1,40 +1,35 @@
-// Generate proposed rules or audit a bucket. No mutating API calls, even in setup mode.
-const periods = [["history/", 7], ["monthly/", 90], ["failed/", 7]];
-const age = days => ({ type: "Age", maxAge: days * 86400 });
-const lifecycle = periods.map(([prefix, days]) => ({
-  id: "expire-" + prefix.slice(0, -1), enabled: true, conditions: { prefix },
-  deleteObjectsTransition: { condition: age(days) }
-}));
-const lock = periods.slice(0, 2).map(([prefix, days]) => ({
-  id: "protect-" + prefix.slice(0, -1), enabled: true, prefix, condition: { type: "Age", maxAgeSeconds: days * 86400 }
-}));
+// Node 24. This process only needs the R2 read token, never the snapshot key or S3 credentials.
+import { auditListing, issues, plan } from "./retention.ts";
 
 const { CLOUDFLARE_ACCOUNT_ID: account, SNAPSHOT_BUCKET: bucket, R2_POLICY_READ_TOKEN: token } = process.env;
 async function read(part) {
   if (!/^[0-9a-f]{32}$/.test(account ?? "") || !/^[a-z0-9-]+$/.test(bucket ?? "") || !token) throw new Error("Missing audit settings");
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets/${bucket}/${part}`, {
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets/${bucket}${part}`, {
     headers: { Authorization: "Bearer " + token }, redirect: "error", signal: AbortSignal.timeout(15000)
   });
-  if (!response.ok) throw new Error(`Cannot verify ${part}: HTTP ${response.status}`);
-  return (await response.json()).result;
+  if (!response.ok) throw new Error(`Cannot verify ${part || "bucket"}: HTTP ${response.status}`);
+  const data = await response.json();
+  if (!data.success || data.result_info?.is_truncated || data.result_info?.cursor) throw new Error("Incomplete R2 response");
+  return data.result;
 }
 
-function verify(actual, expected, prefix, duration) {
-  const rules = actual.filter(rule => rule.enabled);
-  if (rules.length !== expected.length || !expected.every(item => rules.some(rule =>
-    prefix(rule) === prefix(item) && duration(rule)?.type === "Age" &&
-    duration(rule)?.maxAge === duration(item).maxAge && duration(rule)?.maxAgeSeconds === duration(item).maxAgeSeconds))) {
-    throw new Error("Unexpected R2 policy. Compare active prefixes and retention with plan");
+const mode = process.argv[2];
+if (mode === "plan") {
+  console.log(JSON.stringify(plan, null, 2));
+} else if (mode === "check" || mode === "monitor") {
+  const [managed, custom, bucketInfo, locks, lifecycle, objects] = await Promise.all([
+    "/domains/managed", "/domains/custom", "", "/lock", "/lifecycle", "/objects?per_page=1000"
+  ].map(read));
+  const problems = issues(locks.rules, lifecycle.rules);
+  if (managed.enabled !== false || !Array.isArray(custom.domains) || custom.domains.length) problems.push("public access");
+  else console.log("R2 managed domain disabled, no custom domains");
+  if (bucketInfo.storage_class !== "Standard") problems.push("default storage class");
+  if (problems.length) {
+    console.error("R2 configuration mismatch:", problems.join(", "));
+    process.exitCode = 1;
   }
-}
-
-if (process.argv[2] === "plan") {
-  console.log(JSON.stringify({ lifecycle: { rules: lifecycle }, lock: { rules: lock } }, null, 2));
-} else if (process.argv[2] === "check") {
-  if ((await read("domains/managed")).enabled !== false || (await read("domains/custom")).domains.length) throw new Error("Public access must be disabled");
-  verify((await read("lock")).rules, lock, r => r.prefix, r => r.condition);
-  const rules = (await read("lifecycle")).rules;
-  if (rules.some(r => r.enabled && r.storageClassTransitions?.length)) throw new Error("Expected Standard storage");
-  verify(rules.filter(r => r.deleteObjectsTransition), lifecycle, r => r.conditions?.prefix, r => r.deleteObjectsTransition?.condition);
-  console.log("Private access and retention checked");
-} else throw new Error("Use plan or check");
+  const totals = auditListing(objects, mode === "monitor");
+  console.log("R2 inventory", totals);
+  if (totals.projectedBytes >= 8_000_000_000) console.warn("::warning::R2 usage reached 8 GB");
+  if (!problems.length) console.log("Private access, locks and lifecycle checked");
+} else throw new Error("Use plan, check or monitor");
