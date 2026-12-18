@@ -1,5 +1,20 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nextjs",
-  "regions": ["sin1"]
+  "framework": null,
+  "installCommand": "echo \"Static redirect only\"",
+  "buildCommand": "mkdir -p redirect-output && printf '%s' 'https://anime-airtime-tracker.marckono2825-033.workers.dev/' > redirect-output/index.html",
+  "outputDirectory": "redirect-output",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "anime-airtime-tracker.vercel.app"
+        }
+      ],
+      "destination": "https://anime-airtime-tracker.marckono2825-033.workers.dev/:path*",
+      "statusCode": 301
+    }
+  ]
 }

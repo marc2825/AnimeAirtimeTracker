@@ -4,7 +4,7 @@
 
 日本のテレビアニメの**放送枠**と**放送編成**の歴史・変遷・統計を横断的に調べられる専門データベースです。一般的なアニメ情報サイト・番組表サイトではなく、蓄積したデータの体系化、出典に記載された枠と推定枠の区別、長期の時系列、地域・局・時間帯の比較、条件を明記した再現できる集計に重点を置いています（方針は [docs/roadmap.md](docs/roadmap.md)）。今週の番組表は日常の入口として提供します。番組データは[しょぼいカレンダー](https://cal.syoboi.jp/)の公式の非HTMLインターフェースから取得し、放送枠・統計・分析は本サイトが算出します。
 
-**公開サイト: <https://anime-airtime-tracker.vercel.app>** — 2000年冬クール以降のデータ（出典の登録がそろうのは2006年以降）を掲載し、6時間ごとに更新しています（[データ更新状況](https://anime-airtime-tracker.vercel.app/status)）。
+**公開サイト: <https://anime-airtime-tracker.marckono2825-033.workers.dev>** — 2000年冬クール以降のデータ（出典の登録がそろうのは2006年以降）を掲載し、6時間ごとに差分更新を予定しています（[データ更新状況](https://anime-airtime-tracker.marckono2825-033.workers.dev/status)）。
 
 ## できること
 
@@ -19,9 +19,9 @@
 
 Next.js 16 (App Router, Cache Components) · React 19 · TypeScript 6 · PostgreSQL 18 · Prisma 7 · Vitest 5 · Playwright · Node.js 24
 
-本番環境: Vercel（Web、アクセス解析は Vercel Web Analytics）· Neon（PostgreSQL）· GitHub Actions（定期データ取得・マイグレーション）。構成と運用手順は [docs/operations.md](docs/operations.md)。
+本番は Cloudflare Workers Static Assets で HTML と分割 JSON を配信します。GitHub Actions は非公開 R2 の暗号化スナップショットを一時的な PostgreSQL 18 に復元し、取得・保存と静的生成を行います。公開版はデータベースに接続せずに閲覧できます。
 
-Cloudflare 静的配信への移行用に、復元したローカル PostgreSQL から HTML と分割 JSON を作る経路も用意しています。既定は現行構成です。[実測、費用、切り替えと復旧の手順](docs/static-delivery.md) を参照してください。
+[運用概要](docs/operations.md) · [更新・監視・復旧](docs/static-delivery.md#更新と障害対応) · [移行時のデータ照合](docs/static-recovery.md)
 
 ## 開発環境のセットアップ
 

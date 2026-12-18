@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { healthy, heartbeat, target } from "../../scripts/static/operations";
@@ -55,6 +56,18 @@ describe("production deployment and monitoring", () => {
   const origin = "https://anime-airtime-tracker.test.workers.dev";
   const bucket = "anime-airtime-tracker-production";
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("keeps the former public hostname on a path-preserving static 301", () => {
+    const config = JSON.parse(readFileSync("vercel.json", "utf8"));
+    expect(config.framework).toBeNull();
+    expect(config.outputDirectory).toBe("redirect-output");
+    expect(config.redirects).toEqual([{
+      source: "/:path*",
+      has: [{ type: "host", value: "anime-airtime-tracker.vercel.app" }],
+      destination: "https://anime-airtime-tracker.marckono2825-033.workers.dev/:path*",
+      statusCode: 301
+    }]);
+  });
 
   it("blocks a different project, preview, origin mismatch or staging bucket before object access", () => {
     expect(() => target(worker, origin, bucket)).not.toThrow();

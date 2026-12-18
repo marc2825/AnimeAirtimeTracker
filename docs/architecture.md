@@ -1,5 +1,7 @@
 # Architecture
 
+Production uses [Cloudflare Workers Static Assets](static-delivery.md) and a private R2 checkpoint. GitHub Actions restores a temporary PostgreSQL 18 copy, runs the importer and generates HTML and JSON. Static assets serve the normal pages and live snapshot. The Worker handles freshness and missing routes. The Next.js diagram below describes local development and the retained legacy application.
+
 ```
 Syoboi Calendar db.php (XML)
    │  serial queue · ≥3 s after each response + jitter · 429/Retry-After · backoff · identifying UA
