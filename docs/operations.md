@@ -1,6 +1,17 @@
 # Operations
 
-Production runs on option A below (Vercel Hobby + Neon Free + GitHub Actions) since 2026-11-21: <https://anime-airtime-tracker.vercel.app>. This document is the runbook; production actions need the owner's approval.
+Production moved to [Cloudflare Workers Static Assets](https://anime-airtime-tracker.marckono2825-033.workers.dev) on 2026-12-18. Use the [production runbook](static-delivery.md#更新と障害対応) and [recovery procedure](static-delivery.md#復旧とロールバック). The former Neon database and Vercel deployments are retained for recovery.
+
+## Current production
+
+- GitHub Actions on main restores the encrypted private R2 checkpoint into a disposable PostgreSQL 18 instance. Only this copy receives migrations and imports. A verified conditional checkpoint precedes static generation. A complete deployed version stays available when an update fails.
+- Keep repository variables `STATIC_PIPELINE=true`, `INGEST_ENABLED=true`, `MIGRATE_ON_PUSH=false`. The first two select the static job. Keep `STATIC_WORKER_NAME=anime-airtime-tracker`, `STATIC_SITE_URL=https://anime-airtime-tracker.marckono2825-033.workers.dev` and `SNAPSHOT_BUCKET=anime-airtime-tracker-production`. [Credentials and production environment](static-delivery.md#githubの画面別設定) are restricted to main.
+- Merging a change does not itself publish a Worker. In **Actions → Ingest → Run workflow**, select main. Use `publish` for presentation changes with the current snapshot, `update` for a missed incremental import and `recent` for a missed daily window. Check for active jobs, the last successful time and the last committed checkpoint first. Run **Monitor** to check both backups, R2 policy, freshness and the daily signal.
+- Check [health](https://anime-airtime-tracker.marckono2825-033.workers.dev/api/health) and [status](https://anime-airtime-tracker.marckono2825-033.workers.dev/status). Escalate failures immediately. [External monitoring](static-delivery.md#外部監視と通知) covers missed schedules. Every month, download the independent CMS from a main Ingest run, verify GitHub's ZIP digest and restore to two fresh private local databases. See [the recovery guide](static-recovery.md). Keep a separate verified copy before artifact expiry.
+- For display problems, roll the Worker back to a known good version or republish the validated snapshot. For suspect writes, set `INGEST_ENABLED=false`, wait for any running job to finish and preserve both the current object and history. Check observations before resuming. Do not enable the legacy writer or restore over the current bucket.
+- The old Vercel hostname redirects to the Worker with HTTP 301. The root `vercel.json` publishes only a static redirect destination with no application functions. Retain the old deployment and keep deployment protection active. An emergency return to Next.js requires an explicit decision on current data, redirect caching and the production origin. Do not simply turn the old scheduled jobs on.
+
+The sections below describe local development, the former Next.js deployment and its recovery options. The legacy Neon Backup, Migrate and DB role workflows still support manual runs. They are outside normal production operations.
 
 ## Environment variables
 
@@ -36,7 +47,9 @@ Any PostgreSQL ≥ 16 works instead of the embedded one (Docker, Homebrew, manag
 
 ## Deployment (recommendation)
 
-These options document the original hosting decision. The [static delivery runbook](static-delivery.md) covers the opt-in Cloudflare path, checked 2026-12-18. Until cutover, keep `STATIC_PIPELINE` unset. With it set to `true`, the existing Ingest schedule uses an isolated PostgreSQL restore, with its own monthly backup. Scheduled Neon backups, role audits and automatic Neon migrations are then disabled. Manual legacy jobs still target Neon.
+**Legacy Next.js deployment only.**
+
+The options below explain the original hosting decision. The current [production runbook](static-delivery.md) supersedes these deployment settings. Scheduled Neon backups, role audits and automatic Neon migrations stay disabled.
 
 Facts that drive the choice (checked 2026-11-19): the app relies on Next.js 16 Cache Components; the whole dataset for 11 seasons is **62 MB** (≈5 MB per season; on 2026-11-21, 2000 winter – 2026 autumn is ≈ 370 MB of the 1 GB Neon Free branch limit); traffic is read-only; ingestion runs ~5 short jobs per day.
 
@@ -52,7 +65,7 @@ Choose DB and function regions close to each other (and to Japan where available
 
 Prices and limits change; confirm on the providers' pricing pages before signing up. Steps for A:
 
-Region: Neon does not list Tokyo, so use **AWS Asia Pacific (Singapore) `aws-ap-southeast-1`** and run Vercel functions in **`sin1`** (`vercel.json`) next to it. Static shells are still served from Vercel's CDN close to users.
+Region: Neon does not list Tokyo, so use **AWS Asia Pacific (Singapore) `aws-ap-southeast-1`** and run Vercel functions in **`sin1`** (legacy Next.js configuration) next to it. Static shells are still served from Vercel's CDN close to users.
 
 1. **Neon project** in `aws-ap-southeast-1`. The default owner role (e.g. `neondb_owner`) is used only for migrations and ingestion (direct URL).
 2. **Read-only web role**: `neon roles create --name web_readonly --access read_only`. The default `--access admin` (also what the console creates) joins `neon_superuser` and **can write**. Then grant and verify:
@@ -111,7 +124,7 @@ Actions logs of a public repository are public: the workflows mask the database 
 `monitor.yml` runs on GitHub Actions, so it cannot report that GitHub Actions itself has stopped (scheduled runs disabled, an Actions outage, a billing or account problem). An external monitor closes that gap, and because `/api/health` turns `503` when the data is older than 48 h, the same check also catches stopped ingestion. It needs an account with an uptime service, so the owner sets it up:
 
 1. Create a free account with an uptime service (for example UptimeRobot or Better Stack; compare their current free-plan limits and notification channels).
-2. Add an HTTP(S) monitor: URL `https://anime-airtime-tracker.vercel.app/api/health`, method GET, interval 5–15 min, alert when the status is not `200` (optionally: response body contains `"ok":true`).
+2. Add an HTTP(S) monitor: URL `https://anime-airtime-tracker.marckono2825-033.workers.dev/api/health`, method GET, interval 5–15 min, alert when the status is not `200` (optionally: response body contains `"ok":true`).
 3. Notification: the owner's e-mail (or a push app). Do not use a public channel; do not put the address in the repository.
 4. Test it once: the monitor should show the current `200`. A real alert arrives when the site is down or the data is older than 48 h.
 5. Record in this file that it is configured (service name and check interval, not the account details).

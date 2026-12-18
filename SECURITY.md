@@ -1,6 +1,6 @@
 # セキュリティポリシー
 
-対象は、このリポジトリのコードと公開サイト <https://anime-airtime-tracker.vercel.app> です。
+対象は、このリポジトリのコードと公開サイト <https://anime-airtime-tracker.marckono2825-033.workers.dev> です。
 
 ## 報告方法
 

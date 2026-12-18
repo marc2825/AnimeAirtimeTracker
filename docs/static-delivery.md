@@ -1,6 +1,6 @@
 # 静的配信の選定・検証と移行手順
 
-**2026年12月18日確認。本番の切り替えは未実施。** 既定の Next.js と Neon を残し、移行先には Cloudflare Workers Static Assets、非公開 R2、更新時だけの PostgreSQL 18 を選んだ。定期取得は既存の GitHub Actions で行う。独自ドメイン代・税を除く米ドル建ての試算では月 $0 が目標。R2 は無料枠付きの従量課金で、支払い設定も実サービスの利用量も未確認。
+**2026年12月18日に[本番サイト](https://anime-airtime-tracker.marckono2825-033.workers.dev)をCloudflareへ移行。** Workers Static Assets、非公開R2、更新時だけのPostgreSQL 18を使用する。取得はGitHub Actions。旧Neonと旧デプロイは復旧用に保全する。以下の月額試算は実測時の仮定に基づく。
 
 ## 出発点
 
@@ -231,11 +231,11 @@ npm run test:e2e:static
 | Variable名 | 値・変更時期 |
 | --- | --- |
 | `STATIC_WORKER_NAME` | `anime-airtime-tracker` |
-| `STATIC_SITE_URL` | `https://anime-airtime-tracker.<現在のサブドメイン>.workers.dev`。末尾スラッシュなし。検証ホスト名のWorker部分だけを本番名に置換する |
+| `STATIC_SITE_URL` | `https://anime-airtime-tracker.marckono2825-033.workers.dev`。末尾スラッシュなし |
 | `SNAPSHOT_BUCKET` | `anime-airtime-tracker-production` |
-| `STATIC_PIPELINE` | 準備中は未設定または `false` を維持。本番seedと復元検査完了後に承認を得て `true` |
-| `INGEST_ENABLED` | 現状維持。承認後の旧系停止時に `false`、新経路を有効にしてから `true` |
-| `MIGRATE_ON_PUSH` | 旧経路用。切り替え時に `false` を確認 |
+| `STATIC_PIPELINE` | `true`。初回投入と復元確認を完了した環境のみ |
+| `INGEST_ENABLED` | `true`。取得の緊急停止時は `false` |
+| `MIGRATE_ON_PUSH` | `false`。旧経路用 |
 | `SITE_URL` | 旧系の監視先は復旧用に控える。静的ジョブは `STATIC_SITE_URL` を直接利用 |
 | `SUBTITLE_BACKFILL_PER_RUN`、`WEB_DB_ROLE` | 既存値を維持。静的配信には旧DB用ロール不要 |
 | `GOOGLE_SITE_VERIFICATION`、`BING_SITE_VERIFICATION` | 任意。所有権確認用metaタグのcontent値があるときのみ |
@@ -269,23 +269,14 @@ Node 24、tar、OpenSSL、PostgreSQL 18のクライアントを用意する。R2
 3. 切り替え承認後、`MIGRATE_ON_PUSH=false`、`INGEST_ENABLED=false`。待機・実行中のIngest、Backup、Migrateの終了を待つ。[最終退避、両履歴の照合と採用条件](static-recovery.md)に従う。最終退避と12:31の補完版を保持し、照合済みの候補だけを使う。検証用の正本を本番にコピーしない。
 4. 初回投入前に本番の `WORKER_NAME`、`SITE_URL`（STATIC_SITE_URLの値）、`SNAPSHOT_BUCKET` で `node scripts/static/operations.ts target` を実行。別プロセスで `node scripts/static/policy.mjs check` を通し、`npx tsx scripts/static/state.ts inventory` で空を確認。**DATABASE_URLを採用候補、VERIFY_DATABASE_URLを新しい空DBに設定**、本番用S3キー、アカウントID、バケット名、新規の本番用SNAPSHOT_KEYで `npx tsx scripts/static/state.ts seed` を1回実行する。重複投入（412）は停止して調査する。さらに別の空DBで `npx tsx scripts/static/state.ts pull` による復元と照合を行う。
 5. 本番公開の承認後に `STATIC_PIPELINE=true` → `INGEST_ENABLED=true` の順に変更する。false中は手動の `publish` も動かない。定期実行が始まっていなければActions → Ingest → Run workflow → main で `update` を1回実行する。**最初の成功でworkers.devに一般公開される**。完了後に `recent`、`season` を順に実行。同じ対象の定期取得・追加補完が成功済みなら重ねて実行しない。長期欠測時は[取得規則](data-pipeline.md)に従い `backfill` を1クールずつに分割する。鮮度48時間の検査を緩めない。公開URL、canonical、検索・統計、番組表、作品、共有URL、`/api/live`、`/api/health`、404・HEAD、robots、サイトマップ4子、構造化データを確認する。静的応答には `X-Airtime-Worker` がなく、healthと404では `1` になる。Monitorをmainで手動実行し、少なくとも定期差分2回と日次再取得1回、月次CMS復元、通知受信を確認する。
-6. 現行の [vercel.app は Vercel の割当ドメイン](https://vercel.com/docs/domains/working-with-domains)。所有者がそのままCloudflareへDNS移管できない。別途承認後、切り替えと同時に旧プロジェクトを301転送専用の静的版へ置き換える。旧版の復帰手順と変数の安全な控えを確保し、ProductionとPreviewからDB接続を外し、旧デプロイ固有URLを保護する。環境変数を外すだけでは既配備の関数に効かない。自動デプロイがDB版へ戻す経路を止め、旧URLの301とDB接続ゼロを確認する。2027-01-01 00:00 UTCの前に未移行なら、別承認で一時的な静的メンテナンス版に切り替える。独自ドメインをVercelにも向ける場合は旧ホスト限定にしてループを避ける。[vercel.json](https://vercel.com/docs/project-configuration/vercel-json) の例を下に示す。`account-subdomain` は現在の共有サブドメインに置換する。`permanent: true` は308なので301を明示した。同じクエリとエンコードを保った一段のLocation、旧サイトマップと404も試験する。転送を本リポジトリの有効設定には入れていない。Hobbyで商用サイトへの転送だけを継続できるかは広告開始前にVercelに確認する。
+6. 新サイトの公開確認と主要画面の試験を終えてから、旧ホストだけを[301転送](https://vercel.com/docs/project-configuration/vercel-json)にする。本番の設定は [vercel.json](../vercel.json) を参照。フレームワークの自動検出を無効化し、DBを使う関数をビルドしない。旧デプロイ固有URLの保護を維持する。トップ、個別作品、日本語の放送枠、同名クエリを複数含む比較、API、サイトマップ、存在しないパスについて一段のLocationと転送先の応答を確認。301はキャッシュされるため、転送設定だけを戻しても訪問者全員がすぐ旧サイトに戻るわけではない。広告開始前にVercel Hobbyで転送を継続できるかを確認する。
 7. Search Console で旧・新のURLプレフィックスをそれぞれHTMLタグで確認する。所有するドメインのプロパティならDNS確認も可能。新しい `/sitemap.xml` を登録。利用可能ならアドレス変更ツールを使い、Bingも再登録。被リンク、README、監視先を更新し、クロール・正規URL・404を1週間は毎日、その後は月次に監視する。[Google の移転ガイド](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes)は転送を原則1年以上維持するよう推奨している。301はブラウザにも残るため、最終判断前は検証ホストでテストする。
 
-```json
-{
-  "redirects": [
-    {
-      "source": "/:path*",
-      "has": [{ "type": "host", "value": "anime-airtime-tracker.vercel.app" }],
-      "destination": "https://anime-airtime-tracker.account-subdomain.workers.dev/:path*",
-      "statusCode": 301
-    }
-  ]
-}
-```
-
 ### 更新と障害対応
+
+本番は `STATIC_PIPELINE=true`、`INGEST_ENABLED=true`、`MIGRATE_ON_PUSH=false`。取得を止めるときは `INGEST_ENABLED` だけを false にする。`STATIC_PIPELINE` を解除すると旧系の定期処理に戻るため、緊急停止には使わない。手動の旧Backup・Migrate・DB roleは引き続きNeonを対象とする。
+
+定期実行の確認は Actions → Ingest で event が schedule、ブランチが main の実行を開く。旧 ingest がスキップ、static が成功し、取得・条件付き保存・公開確認がすべて成功した回だけを数える。通常更新では日次欠落の判定と更新用の通知が実行される。日次 recent ではその両方がスキップされる。手動実行と追加補完は定期実行の回数に含めない。初回は通常2回、日次1回、当月の独立CMS復元を記録する。
 
 - UTC 00・06・12・18時23分の `update`、19時41分の `recent`（JST 09・15・21・翌03時23分、翌04時41分）を継続。0〜239秒のランダム待機、既存の直列UA付き通信と応答後3秒以上、429・再試行処理を維持する。CLIは `scripts/run-ingest.sh` を共有。GitHubの同時実行制限とPGのadvisory lockを使用。変更がない手動検証も行える。取得を伴わない公開再試行は `publish` を使う。
 - [同時実行](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)は `queue: max`。IngestとBackupで直列化し、待機中の実行の置き換えを防ぐ。GitHub側で起動されない実行はキューでも保証できない。混雑しやすい毎正時を外したまま、定期取得の回数は増やさず、前回カーソルから差分を再開する。
@@ -356,4 +347,4 @@ GitHub自体の停止は、外部に届く定期信号が途絶えたことで�
 
 - ローカルで確認済みの範囲は、通常の作品閲覧でDBとWorkerの実行が0、停止中の閲覧、代表URLの機能・SEO一致、全件生成と部分更新、破損時の停止、バックアップの別DB復元。
 - 試算は現在相当・10倍・100倍で月 $0。最新の本番トラフィック、実際のダンプ増加率、クラウド課金とモバイル実機の性能は継続確認が必要。
-- 本番移行前に、補完版以降の差分と公開範囲、バケット保護、復旧鍵の独立保管と照合、独立監視、本番向け設定を確認する。[最終退避と照合手順](static-recovery.md)を参照。
+- 移行時の三者照合と初回投入の記録は[最終退避と照合手順](static-recovery.md)を参照。
