@@ -61,12 +61,12 @@ describe("production deployment and monitoring", () => {
     const config = JSON.parse(readFileSync("vercel.json", "utf8"));
     expect(config.framework).toBeNull();
     expect(config.outputDirectory).toBe("redirect-output");
-    expect(config.redirects).toEqual([{
-      source: "/:path*",
-      has: [{ type: "host", value: "anime-airtime-tracker.vercel.app" }],
-      destination: "https://anime-airtime-tracker.marckono2825-033.workers.dev/:path*",
-      statusCode: 301
-    }]);
+    const oldHost = [{ type: "host", value: "anime-airtime-tracker.vercel.app" }];
+    const destination = "https://anime-airtime-tracker.marckono2825-033.workers.dev/";
+    expect(config.redirects).toEqual([
+      { source: "/", has: oldHost, destination, statusCode: 301 },
+      { source: "/:path*", has: oldHost, destination: destination + ":path*", statusCode: 301 }
+    ]);
   });
 
   it("blocks a different project, preview, origin mismatch or staging bucket before object access", () => {
