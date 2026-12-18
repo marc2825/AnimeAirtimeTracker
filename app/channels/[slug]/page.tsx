@@ -14,7 +14,7 @@ import { formatDateTime, formatSeasonOrdinal } from "@/lib/format";
 import { absoluteUrl } from "@/lib/site";
 import { listSlots } from "@/server/queries/slots";
 import { getSeasonStats, getSeasonTrend, statsFilter, TREND_BANDS } from "@/server/queries/stats";
-import { getCoveredSeasonOrdinals, getDatasetStatus } from "@/server/queries/status";
+import { getCoveredSeasonOrdinals, getImportFreshness } from "@/server/queries/status";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd } from "@/lib/seo";
 
@@ -62,7 +62,7 @@ async function ChannelContent({ params }: { params: Promise<{ slug: string }> })
     getSeasonTrend(filter, seasonFromOrdinal(covered[0]!), latest),
     getSeasonStats(latest, "titles", filter),
     listSlots(),
-    getDatasetStatus().catch(() => null)
+    getImportFreshness().catch(() => null)
   ]);
   const exportMeta = (anchor: string, title: string, scope: string, path = `/channels/${channel.slug}`) => ({
     title: `${channel.name}: ${title}`,

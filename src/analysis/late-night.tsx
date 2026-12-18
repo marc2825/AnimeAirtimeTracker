@@ -8,7 +8,7 @@ import { currentSeason, seasonFromOrdinal, seasonOrdinal } from "@/domain/season
 import { formatDateTime, formatPercent, formatSeasonOrdinal } from "@/lib/format";
 import { absoluteUrl } from "@/lib/site";
 import { getSeasonTrend, statsFilter } from "@/server/queries/stats";
-import { getDatasetStatus } from "@/server/queries/status";
+import { getImportFreshness } from "@/server/queries/status";
 
 import styles from "./analysis.module.css";
 import type { Analysis } from "./types";
@@ -23,7 +23,7 @@ async function LateNightContent() {
   let rows;
   let dataset;
   try {
-    [rows, dataset] = await Promise.all([getSeasonTrend(FILTER, FIRST_SEASON, now), getDatasetStatus().catch(() => null)]);
+    [rows, dataset] = await Promise.all([getSeasonTrend(FILTER, FIRST_SEASON, now), getImportFreshness().catch(() => null)]);
   } catch {
     return <Notice tone="danger" title="データを読み込めませんでした">時間をおいて再読み込みしてください。</Notice>;
   }

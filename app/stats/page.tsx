@@ -30,7 +30,7 @@ import {
   type RerunMode
 } from "@/lib/search-params";
 import { getRegionalDelay, getSeasonStats, getSeasonTrend, scopeChannelNames, statsFilter, TREND_BANDS, type StatsFilter } from "@/server/queries/stats";
-import { getCoveredSeasonOrdinals, getDatasetStatus, getSeasonCoverage } from "@/server/queries/status";
+import { getCoveredSeasonOrdinals, getImportFreshness, getSeasonCoverage } from "@/server/queries/status";
 
 import styles from "./stats.module.css";
 
@@ -107,7 +107,7 @@ async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchP
     getSeasonTrend(filter, seasonFromOrdinal(covered[0]!), latestCovered),
     getRegionalDelay(season, { band, network, length }),
     compare ? getSeasonStats(compare, unit, filter) : Promise.resolve(null),
-    getDatasetStatus().catch(() => null)
+    getImportFreshness().catch(() => null)
   ]);
 
   // Share links and exports name every condition explicitly, so they show the same view later (the default

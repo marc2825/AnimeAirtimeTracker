@@ -1,4 +1,4 @@
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { SYOBOI_CATEGORY_LABELS } from "@/domain/coverage";
 import { seasonOfInstant, type Season } from "@/domain/season";
 import { dbDateToIsoDate, type IsoDate } from "@/domain/time";
@@ -11,11 +11,9 @@ import { airingSqlWhere, getTrackedChannels, syoboiTitleUrl, type AiringFilter }
 export interface TitleBroadcastRow {
   id: number;
   startAt: Date;
-  endAt: Date;
   animeDate: IsoDate;
   animeWeekday: number;
   animeStartMinute: number;
-  durationMinutes: number;
   episodeNumber: number | null;
   episodeLabel: string | null;
   subtitle: string | null;
@@ -23,7 +21,6 @@ export interface TitleBroadcastRow {
   flagNew: boolean;
   flagFinal: boolean;
   flagNote: boolean;
-  flagRerun: boolean;
   isRerun: boolean;
   rerunBasis: string;
   deleted: boolean;
@@ -40,6 +37,7 @@ export interface TitleChannelGroup {
 }
 
 export interface TitleDetail {
+  asOf: number;
   id: number;
   slug: string;
   name: string;
@@ -70,56 +68,74 @@ export interface TitleDetail {
 export async function getTitleDetail(slug: string): Promise<TitleDetail | null> {
   "use cache";
   datasetCacheProfile();
-  const title = await db().title.findUnique({
+  return loadTitleDetail(db(), slug);
+}
+
+export async function loadTitleDetail(prisma: PrismaClient, slug: string): Promise<TitleDetail | null> {
+  const title = await prisma.title.findUnique({
     where: { slug },
-    include: {
-      broadcasts: {
-        orderBy: { startAt: "asc" },
-        include: { channel: true, _count: { select: { revisions: true } } }
-      },
-      memberships: { include: { slot: true, channel: true } },
-      subtitles: { select: { episodeNumber: true, subtitle: true } }
+    select: {
+      id: true, slug: true, externalId: true, name: true, shortName: true, yomi: true, nameEn: true,
+      sourceCategory: true, firstYear: true, firstMonth: true, firstEndYear: true, firstEndMonth: true,
+      firstChannelText: true, officialUrl: true, studios: true, publishers: true, seriesKey: true,
+      sourceUpdatedAt: true, detailsFetchedAt: true
     }
   });
   if (!title) return null;
-  // The source fills an airing's own subtitle mostly for specials; regular episodes take the title's list.
-  const listed = new Map(title.subtitles.map((s) => [s.episodeNumber, s.subtitle]));
+
+  // Keep the wire projection small even for long histories. Both lookups use existing indexes.
+  type History = Omit<TitleBroadcastRow, "animeDate"> & {
+    animeDate: Date;
+    lastSeenAt: Date;
+    channelSlug: string;
+    name: string;
+    shortName: string;
+    medium: string | null;
+    area: string | null;
+    sortOrder: number;
+  };
+  const [broadcasts, slots, related] = await Promise.all([
+    prisma.$queryRaw<History[]>`
+      SELECT b.id, b."startAt", b."animeDate", b."animeWeekday", b."animeStartMinute", b."lastSeenAt",
+             b."episodeNumber", b."episodeLabel", COALESCE(b.subtitle, s.subtitle) AS subtitle, b.comment,
+             b."flagNew", b."flagFinal", b."flagNote", b."isRerun", b."rerunBasis"::text, b.deleted,
+             b."missingSince" IS NOT NULL AS missing,
+             GREATEST(0, (SELECT COUNT(*)::int FROM "BroadcastRevision" r WHERE r."broadcastId" = b.id) - 1) AS "revisionCount",
+             c.slug AS "channelSlug", c.name, COALESCE(c."shortName", c.name) AS "shortName", c.medium::text, c.area::text, c."sortOrder"
+      FROM "Broadcast" b JOIN "Channel" c ON c.id = b."channelId"
+      LEFT JOIN "TitleSubtitle" s ON s."titleId" = b."titleId" AND s."episodeNumber" = b."episodeNumber"
+      WHERE b."titleId" = ${title.id} ORDER BY b."startAt", b.id
+    `,
+    prisma.$queryRaw<TitleDetail["slots"]>`
+      SELECT s.slug, s.name, s.kind::text, m.method::text, m.confidence::text, m.evidence, c."shortName" AS "channelShortName"
+      FROM "SlotMembership" m JOIN "Slot" s ON s.id = m."slotId"
+      LEFT JOIN "Channel" c ON c.id = m."channelId"
+      WHERE m."titleId" = ${title.id}
+    `,
+    title.seriesKey
+      ? prisma.title.findMany({
+          where: { seriesKey: title.seriesKey, id: { not: title.id } },
+          orderBy: [{ firstYear: "asc" }, { firstMonth: "asc" }, { id: "asc" }],
+          select: { slug: true, name: true, firstYear: true, firstMonth: true },
+          take: 30
+        })
+      : []
+  ]);
 
   const groupsBySlug = new Map<string, TitleChannelGroup>();
-  for (const b of title.broadcasts) {
-    const key = b.channel.slug;
+  let lastSeenAt: Date | null = null;
+  for (const { channelSlug: key, name, shortName, medium, area, sortOrder, lastSeenAt: seen, ...row } of broadcasts) {
+    if (!lastSeenAt || seen > lastSeenAt) lastSeenAt = seen;
     const group =
       groupsBySlug.get(key) ??
       ({
-        channel: { slug: b.channel.slug, name: b.channel.name, shortName: b.channel.shortName ?? b.channel.name, medium: b.channel.medium, area: b.channel.area, sortOrder: b.channel.sortOrder },
+        channel: { slug: key, name, shortName, medium, area, sortOrder },
         broadcasts: [],
         firstStartAt: null,
         regular: null,
         firstRunCount: 0
       } satisfies TitleChannelGroup);
-    group.broadcasts.push({
-      id: b.id,
-      startAt: b.startAt,
-      endAt: b.endAt,
-      animeDate: dbDateToIsoDate(b.animeDate),
-      animeWeekday: b.animeWeekday,
-      animeStartMinute: b.animeStartMinute,
-      durationMinutes: b.durationMinutes,
-      episodeNumber: b.episodeNumber,
-      episodeLabel: b.episodeLabel,
-      subtitle: b.subtitle ?? (b.episodeNumber === null ? null : (listed.get(b.episodeNumber) ?? null)),
-      comment: b.comment,
-      flagNew: b.flagNew,
-      flagFinal: b.flagFinal,
-      flagNote: b.flagNote,
-      flagRerun: b.flagRerun,
-      isRerun: b.isRerun,
-      rerunBasis: b.rerunBasis,
-      deleted: b.deleted,
-      missing: b.missingSince !== null,
-      // The CREATED revision is not a change.
-      revisionCount: Math.max(0, b._count.revisions - 1)
-    });
+    group.broadcasts.push({ ...row, animeDate: dbDateToIsoDate(row.animeDate) });
     groupsBySlug.set(key, group);
   }
   for (const group of groupsBySlug.values()) {
@@ -142,23 +158,15 @@ export async function getTitleDetail(slug: string): Promise<TitleDetail | null> 
     (a, b) => (a.firstStartAt?.getTime() ?? Infinity) - (b.firstStartAt?.getTime() ?? Infinity) || a.channel.sortOrder - b.channel.sortOrder
   );
 
-  const related = title.seriesKey
-    ? await db().title.findMany({
-        where: { seriesKey: title.seriesKey, id: { not: title.id } },
-        orderBy: [{ firstYear: "asc" }, { firstMonth: "asc" }, { id: "asc" }],
-        select: { slug: true, name: true, firstYear: true, firstMonth: true },
-        take: 30
-      })
-    : [];
-
   const seasonKeys = new Map<string, Season>();
-  for (const b of title.broadcasts) {
+  for (const b of broadcasts) {
     if (b.deleted || b.isRerun) continue;
     const season = seasonOfInstant(b.startAt);
     seasonKeys.set(`${season.year}-${season.quarter}`, season);
   }
 
   return {
+    asOf: Date.now(),
     id: title.id,
     slug: title.slug,
     name: title.name,
@@ -178,19 +186,9 @@ export async function getTitleDetail(slug: string): Promise<TitleDetail | null> 
     sourceUrl: syoboiTitleUrl(title.externalId),
     sourceUpdatedAt: title.sourceUpdatedAt,
     detailsFetchedAt: title.detailsFetchedAt,
-    lastSeenAt: title.broadcasts.reduce<Date | null>((latest, b) => (!latest || b.lastSeenAt > latest ? b.lastSeenAt : latest), null),
+    lastSeenAt,
     groups,
-    slots: title.memberships
-      .map((m) => ({
-        slug: m.slot.slug,
-        name: m.slot.name,
-        kind: m.slot.kind,
-        method: m.method,
-        confidence: m.confidence,
-        evidence: m.evidence,
-        channelShortName: m.channel?.shortName ?? null
-      }))
-      .sort((a, b) => (a.kind === "INFERRED" ? 1 : 0) - (b.kind === "INFERRED" ? 1 : 0) || a.name.localeCompare(b.name, "ja")),
+    slots: slots.sort((a, b) => (a.kind === "INFERRED" ? 1 : 0) - (b.kind === "INFERRED" ? 1 : 0) || a.name.localeCompare(b.name, "ja")),
     related,
     seasons: [...seasonKeys.values()].sort((a, b) => a.year * 10 + a.quarter - (b.year * 10 + b.quarter))
   };

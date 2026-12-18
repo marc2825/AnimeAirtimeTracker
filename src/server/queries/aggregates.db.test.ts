@@ -17,6 +17,7 @@ import { createPrismaClient } from "@/server/prisma";
 import { airingWhere, type AiringFilter, type ChannelInfo } from "./common";
 import { loadSlotList } from "./slots";
 import { trendGroups } from "./stats";
+import { loadTitleDetail } from "./titles";
 
 const url = process.env.TEST_DATABASE_URL;
 let prisma: PrismaClient;
@@ -50,6 +51,31 @@ describe("database aggregates (PostgreSQL)", () => {
 
   afterAll(async () => {
     await prisma?.$disconnect();
+  });
+
+  it("preserves airing, subtitle, revision and slot facts in the narrow title projection", async () => {
+    const source = await prisma.title.findFirstOrThrow({
+      where: { slug: "8053" },
+      include: {
+        subtitles: true,
+        broadcasts: { include: { channel: true, _count: { select: { revisions: true } } } },
+        memberships: { include: { slot: true } }
+      }
+    });
+    const detail = await loadTitleDetail(prisma, source.slug);
+    const rows = detail!.groups.flatMap((group) => group.broadcasts.map((b) => ({ ...b, channel: group.channel.slug })));
+    expect(source.broadcasts.length).toBeGreaterThan(0);
+    expect(rows).toHaveLength(source.broadcasts.length);
+    for (const b of source.broadcasts) {
+      expect(rows.find((row) => row.id === b.id)).toMatchObject({
+        channel: b.channel.slug, startAt: b.startAt, animeDate: dbDateToIsoDate(b.animeDate), animeStartMinute: b.animeStartMinute,
+        isRerun: b.isRerun, rerunBasis: b.rerunBasis, deleted: b.deleted, missing: b.missingSince !== null,
+        revisionCount: Math.max(0, b._count.revisions - 1),
+        subtitle: b.subtitle ?? source.subtitles.find((s) => s.episodeNumber === b.episodeNumber)?.subtitle ?? null
+      });
+    }
+    expect(detail!.slots.map((s) => s.slug).sort()).toEqual(source.memberships.map((m) => m.slot.slug).sort());
+    expect(await loadTitleDetail(prisma, "9999999")).toBeNull();
   });
 
   it("counts trend groups in the database exactly as groupTrendAirings does from the airings", async () => {
