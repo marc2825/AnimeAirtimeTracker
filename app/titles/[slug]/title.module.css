@@ -222,8 +222,8 @@
   vertical-align: top;
 }
 
-.table td.mono,
-.table td:first-child {
+.table td:first-child,
+.table td:nth-child(2) {
   white-space: nowrap;
 }
 

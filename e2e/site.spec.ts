@@ -599,6 +599,8 @@ test("a shared title response keeps its clean canonical and live status comes fr
   expect(response.status()).toBe(200);
   expect(Object.keys(await response.json()).sort()).toEqual(["airings", "lastSuccessAt"]);
   await expect(page.locator("footer time")).toBeVisible();
-  await expect(page.locator("#history tbody tr").first()).toBeVisible();
+  const firstAiring = page.locator("#history tbody tr").first();
+  await expect(firstAiring).toBeVisible();
+  await expect(firstAiring.locator("td").nth(1)).toHaveCSS("white-space", "nowrap");
   expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth)).toBe(true);
 });
