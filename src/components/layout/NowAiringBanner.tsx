@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 
 import { Icon } from "@/components/ui/Icon";
+import { animeDayRange, currentAnimeDate } from "@/domain/time";
 import { airingsOnAir } from "@/lib/now-airing";
 import type { WindowAiring } from "@/server/queries/seasons";
 
@@ -39,7 +40,7 @@ function hiddenUntilSnapshot(): number {
 }
 
 /** Dismissible strip listing what is on air now; hidden until the end of the anime day once closed. */
-export function NowAiringBanner({ airings, dayEnd }: { airings: WindowAiring[]; dayEnd: string }) {
+export function NowAiringBanner({ airings }: { airings: WindowAiring[] }) {
   const now = useSyncExternalStore(subscribeClock, clockSnapshot, () => null);
   const hiddenUntil = useSyncExternalStore(subscribeHidden, hiddenUntilSnapshot, () => Number.POSITIVE_INFINITY);
   if (now === null || now < hiddenUntil) return null;
@@ -47,7 +48,7 @@ export function NowAiringBanner({ airings, dayEnd }: { airings: WindowAiring[]; 
   if (onAir.length === 0) return null;
 
   function dismiss() {
-    hiddenInMemoryUntil = Date.parse(dayEnd);
+    hiddenInMemoryUntil = animeDayRange(currentAnimeDate()).end.getTime();
     try {
       window.localStorage.setItem(STORAGE_KEY, String(hiddenInMemoryUntil));
     } catch {

@@ -13,5 +13,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/titles/:path+", "/seasons/:path+", "/channels/:path+", "/analysis/:path+"]
+  // Skip the proxy on normal title traffic. Malformed IDs must still return 404 for streaming bots.
+  matcher: ["/titles/((?![1-9][0-9]{0,6}/?$).*)", "/seasons/:path+", "/channels/:path+", "/analysis/:path+"]
 };

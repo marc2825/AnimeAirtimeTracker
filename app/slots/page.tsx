@@ -148,7 +148,7 @@ async function SlotsList({ kind, channel }: { kind: SlotSummary["kind"] | null; 
                       {items.map((slot) => (
                         <tr key={slot.slug}>
                           <td>
-                            <Link href={`/slots/${encodeURIComponent(slot.slug)}`} className={styles.positionLink}>
+                            <Link prefetch={false} href={`/slots/${encodeURIComponent(slot.slug)}`} className={styles.positionLink}>
                               {slot.latest ? (
                                 <>
                                   <WeekdayChip weekday={slot.latest.weekday} />{" "}

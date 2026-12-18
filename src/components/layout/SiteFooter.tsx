@@ -1,27 +1,9 @@
 import Link from "next/link";
-import { io } from "next/cache";
-import { Suspense } from "react";
 
-import { formatDateTime } from "@/lib/format";
 import { CHANGELOG_URL, REPOSITORY_URL, SITE_NAME, SOURCE_NAME, SOURCE_URL } from "@/lib/site";
-import { getDatasetStatus } from "@/server/queries/status";
 
+import { Freshness } from "./Freshness";
 import styles from "./SiteFooter.module.css";
-
-async function Freshness() {
-  await io(); // always request-time: never bake a build-time DB miss into the static shell
-  const status = await getDatasetStatus().catch(() => null);
-  if (!status) return <p className={styles.freshness}>データ更新状況を取得できませんでした</p>;
-  return (
-    <p className={styles.freshness}>
-      <span className={styles.dot} aria-hidden="true" />
-      データ最終更新 {status.lastSuccessAt ? <time dateTime={status.lastSuccessAt.toISOString()}>{formatDateTime(status.lastSuccessAt)}</time> : "—"}
-      <Link href="/status" className={styles.statusLink}>
-        更新状況
-      </Link>
-    </p>
-  );
-}
 
 export function SiteFooter() {
   return (
@@ -36,9 +18,7 @@ export function SiteFooter() {
             </a>
             （有志による手入力データ）。放送枠・統計は本サイトが算出したものです。
           </p>
-          <Suspense fallback={<p className={styles.freshness}>&nbsp;</p>}>
-            <Freshness />
-          </Suspense>
+          <Freshness />
         </div>
         <nav className={styles.links} aria-label="フッター">
           <Link href="/seasons">クール別の新作</Link>

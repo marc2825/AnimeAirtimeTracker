@@ -107,7 +107,7 @@ export interface WindowAiring {
 }
 
 /**
- * Anime airings from two hours before the anime day until its end, for the now-airing banner. The client decides
+ * Anime airings overlapping the requested time range, for the now-airing banner. The client decides
  * what is on air from its own clock, so this can stay cached for the dataset's lifetime.
  */
 export async function getAiringWindow(startIso: string, endIso: string): Promise<WindowAiring[]> {

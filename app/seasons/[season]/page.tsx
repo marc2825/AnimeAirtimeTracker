@@ -118,7 +118,7 @@ async function SeasonContent({ params, searchParams }: { params: Promise<{ seaso
                         {item.channelShortName}
                         {item.otherChannels > 0 ? <span className={styles.others}>ほか{item.otherChannels}局</span> : null}
                       </span>
-                      <Link href={`/titles/${item.slug}`} className={styles.titleLink}>
+                      <Link prefetch={false} href={`/titles/${item.slug}`} className={styles.titleLink}>
                         {item.name}
                       </Link>
                       <span className={`mono ${styles.date}`}>{formatDateShort(item.animeDate)}〜</span>

@@ -100,7 +100,7 @@ test("schedule: the band combines with rerun, region and the real-time clock", a
 
 test("schedule: an empty band explains itself, and unknown band values fall back to all", async ({ page }) => {
   await page.goto(`${FIXTURE_WEEK}&time=morning`);
-  await expect(page.getByText("この週に該当する番組はありません")).toBeVisible();
+  await expect(page.getByRole("main").getByText("この週に該当する番組はありません")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "時間帯" }).getByRole("link", { name: "朝 5–12時" })).toHaveAttribute("aria-current", "true");
   await page.getByRole("link", { name: "条件を外す" }).click();
   await expect(page).not.toHaveURL(/time=/);
@@ -129,24 +129,25 @@ test("search: the late-night preset applies to titles and airings and can be rem
   await expect(page).toHaveURL(/view=airings/);
 });
 
+// Scope text locators to the main landmark. React can also have a hidden streaming segment under body.
 test("search: the slot tab states how time conditions are judged", async ({ page }) => {
   await page.goto("/search?view=slots&time=latenight");
-  await expect(page.getByText("各枠の最新クールの放送位置で判定しています")).toBeVisible();
+  await expect(page.getByRole("main").getByText("各枠の最新クールの放送位置で判定しています")).toBeVisible();
   await page.goto("/search?view=slots&season=all&time=latenight&rerun=include");
-  await expect(page.getByText(/いずれかのクールで条件に一致した枠です/)).toBeVisible();
-  await expect(page.getByText(/再放送・番組の種類・放送時間の条件は放送枠には適用されません/)).toBeVisible();
+  await expect(page.getByRole("main").getByText(/いずれかのクールで条件に一致した枠です/)).toBeVisible();
+  await expect(page.getByRole("main").getByText(/再放送・番組の種類・放送時間の条件は放送枠には適用されません/)).toBeVisible();
 });
 
 test("stats always state scope and units", async ({ page }) => {
   await page.goto("/stats?season=2026-autumn");
-  await expect(page.getByText("集計対象", { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText("集計対象", { exact: true })).toBeVisible();
   await expect(page.getByText(/単位: 作品本数/).first()).toBeVisible();
   await page.getByRole("link", { name: "放送件数" }).click();
   await expect(page).toHaveURL(/unit=broadcasts/);
 });
 
 const tileValue = (page: import("@playwright/test").Page, label: string) =>
-  page.locator("dt", { hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::dd[1]");
+  page.getByRole("main").locator("dt", { hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::dd[1]");
 
 test("stats: time band, network and length narrow the figures and are stated in the scope", async ({ page }) => {
   await page.goto("/stats?season=2026-autumn");
@@ -156,13 +157,13 @@ test("stats: time band, network and length narrow the figures and are stated in 
   // Kanto, reruns excluded: PSYREN 23:00, ロメリア戦記 23:30 and 信者ゼロ 24:00 on MX.
   await expect(tileValue(page, "作品本数")).toHaveText(/^3\s*作品$/);
   expect(all).toBeGreaterThan(3);
-  const bands = page.locator("#bands");
+  const bands = page.getByRole("main").locator("#bands");
   await expect(bands.getByRole("heading", { name: "時間帯別の推移" })).toBeVisible();
   await bands.getByText("表で見る").click();
   await expect(bands.getByRole("row", { name: /2026年秋/ })).toContainText("100%");
 
   await page.goto("/stats?season=2026-autumn&region=all&network=independent&length=standard");
-  const scope = page.getByText("集計対象", { exact: true }).locator("..");
+  const scope = page.getByRole("main").getByText("集計対象", { exact: true }).locator("..");
   await expect(scope).toContainText("全対象局の独立局（MX・BS11・AT-X）");
   await expect(scope).toContainText("30分前後（16〜45分）");
 });
@@ -177,8 +178,8 @@ test("network (系列) and length filters on the schedule and search", async ({ 
   }
   // The fixture has no Fuji TV airing that week: a filtered-empty week is not reported as missing data.
   await page.goto(`${FIXTURE_WEEK}&region=all&network=cx`);
-  await expect(page.getByText("この週に該当する番組はありません")).toBeVisible();
-  await expect(page.getByText(/フジテレビ系に該当する放送がありません/)).toBeVisible();
+  await expect(page.getByRole("main").getByText("この週に該当する番組はありません")).toBeVisible();
+  await expect(page.getByRole("main").getByText(/フジテレビ系に該当する放送がありません/)).toBeVisible();
 
   await page.goto("/search?season=all&network=independent&time=latenight");
   await expect(page.getByRole("heading", { name: /4\s*作品/ })).toBeVisible();
@@ -188,7 +189,7 @@ test("network (系列) and length filters on the schedule and search", async ({ 
   await expect(page.getByRole("heading", { name: /1\s*作品/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "ふんばるず" })).toBeVisible();
   await page.goto("/search?season=all&length=long");
-  await expect(page.getByText("該当する作品はありません")).toBeVisible();
+  await expect(page.getByRole("main").getByText("該当する作品はありません")).toBeVisible();
 });
 
 test("season pages list covered seasons and are honest about missing data", async ({ page }) => {
@@ -198,10 +199,10 @@ test("season pages list covered seasons and are honest about missing data", asyn
   await expect(page).toHaveURL(/\/seasons\/2026-autumn/);
   await expect(page.getByRole("heading", { level: 1, name: "2026年秋の新作アニメ" })).toBeVisible();
   // The fixture day has no first-episode airing.
-  await expect(page.getByText("新作の記録がありません")).toBeVisible();
+  await expect(page.getByRole("main").getByText("新作の記録がありません")).toBeVisible();
   // The next season is in scope (schedules are published ahead) but not fetched in the fixtures.
   await page.goto(`/seasons/${seasonId(shiftSeason(currentSeason(), 1))}`);
-  await expect(page.getByText("このクールのデータはまだありません")).toBeVisible();
+  await expect(page.getByRole("main").getByText("このクールのデータはまだありません")).toBeVisible();
   await page.goto("/seasons/not-a-season");
   await expect(page.getByText("ページが見つかりません")).toBeVisible();
 });
@@ -212,7 +213,7 @@ test("channel pages summarise a channel and link to filtered views", async ({ pa
   await page.getByRole("link", { name: /TOKYO MX/ }).click();
   await expect(page).toHaveURL(/\/channels\/mx$/);
   await expect(page.getByRole("heading", { level: 1, name: "TOKYO MX" })).toBeVisible();
-  await expect(page.getByText("地上波・関東・独立局")).toBeVisible();
+  await expect(page.getByRole("main").getByText("地上波・関東・独立局")).toBeVisible();
   await expect(page.getByRole("link", { name: "この局の番組表" })).toHaveAttribute("href", "/schedule?region=all&channel=mx");
   await expect(page.getByRole("heading", { name: "クール別の作品本数" })).toBeVisible();
   await page.goto("/channels/no-such-channel");
@@ -279,9 +280,10 @@ test("admin and unknown routes are not exposed", async ({ page, request }) => {
   }
   await page.goto("/titles/abc");
   await expect(page.getByText("ページが見つかりません")).toBeVisible();
-  // A well-formed ID that is not in the database streams the not-found UI after the 200 shell, marked noindex.
+  expect((await request.get("/titles/abc", { headers: { "user-agent": "Googlebot/2.1" } })).status()).toBe(404);
+  // On-demand static output resolves missing titles before sending headers.
   const missing = await request.get("/titles/9999999");
-  expect(missing.status()).toBe(200);
+  expect(missing.status()).toBe(404);
   await page.goto("/titles/9999999");
   await expect(page.getByText("ページが見つかりません")).toBeVisible();
   await expect(page.locator('meta[name="robots"][content="noindex"]').first()).toBeAttached();
@@ -341,7 +343,7 @@ test("search crawlers get the metadata of data pages in <head>", async ({ reques
     const html = await (await request.get("/titles/8053", { headers: { "user-agent": userAgent } })).text();
     return html.slice(0, html.indexOf("</head>"));
   };
-  for (const crawler of ["Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)"]) {
+  for (const crawler of ["Applebot/0.1", "Meta-WebIndexer/1.1", "OAI-SearchBot/1.0", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)"]) {
     const html = await head(crawler);
     expect(html, crawler).toMatch(/<link rel="canonical" href="[^"]*\/titles\/8053"/);
     expect(html, crawler).toContain("PSYREN -サイレン-の放送日時・放送局");
@@ -385,8 +387,8 @@ test("search engines get a site name, breadcrumbs, datasets and descriptive titl
 
 test("search past the last page says where the results are", async ({ page }) => {
   await page.goto("/search?season=all&page=9");
-  await expect(page.getByText("このページには結果がありません")).toBeVisible();
-  await expect(page.getByText(/結果は1ページまでです/)).toBeVisible();
+  await expect(page.getByRole("main").getByText("このページには結果がありません")).toBeVisible();
+  await expect(page.getByRole("main").getByText(/結果は1ページまでです/)).toBeVisible();
   await page.getByRole("link", { name: "1ページ目へ" }).click();
   await expect(page).not.toHaveURL(/page=/);
 });
@@ -394,7 +396,7 @@ test("search past the last page says where the results are", async ({ page }) =>
 test("search pages beyond the limit answer with a notice instead of running the search", async ({ page }) => {
   for (const view of ["", "&view=airings"]) {
     await page.goto(`/search?season=all${view}&page=101`);
-    await expect(page.getByText("101ページ目以降は表示していません")).toBeVisible();
+    await expect(page.getByRole("main").getByText("101ページ目以降は表示していません")).toBeVisible();
     await page.getByRole("link", { name: "1ページ目へ" }).click();
     await expect(page).not.toHaveURL(/page=/);
   }
@@ -520,7 +522,7 @@ test("analysis pages state their scope and are reachable from the index", async 
   await expect(page.getByRole("heading", { name: "定義" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "確かめる" })).toBeVisible();
   // One recorded day cannot be compared across years: the page says so instead of inventing a result.
-  await expect(page.getByText("比べられる年がまだありません")).toBeVisible();
+  await expect(page.getByRole("main").getByText("比べられる年がまだありません")).toBeVisible();
   expect((await request.get("/analysis/no-such-analysis")).status()).toBe(404);
 });
 
@@ -531,7 +533,7 @@ test("the implicit-slot analysis is marked as an experiment and honest without s
   await expect(page.getByRole("heading", { level: 1 })).toContainText("実験");
   for (const term of ["対象", "単位"]) await expect(page.getByRole("term").filter({ hasText: new RegExp(`^${term}$`) })).toBeVisible();
   // The fixtures hold no slots: the page says there is nothing to count yet instead of showing empty figures.
-  await expect(page.getByText("まだ集計できる放送枠がありません")).toBeVisible();
+  await expect(page.getByRole("main").getByText("まだ集計できる放送枠がありません")).toBeVisible();
 });
 
 test("title pages state the studio and publisher from the source, or that none is stated", async ({ page }) => {
@@ -548,7 +550,7 @@ test("title pages state the studio and publisher from the source, or that none i
 
 test("a figure exports its data as CSV with source and conditions, and shares a link that pins them", async ({ page, browserName, context }) => {
   await page.goto("/stats?season=2026-autumn&region=all");
-  const heatmap = page.locator("#heatmap");
+  const heatmap = page.getByRole("main").locator("#heatmap");
   const [download] = await Promise.all([page.waitForEvent("download"), heatmap.getByRole("button", { name: "CSV", exact: true }).click()]);
   expect(download.suggestedFilename()).toBe("stats-heatmap-2026-autumn.csv");
   const csv = await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString("utf8"));
@@ -580,6 +582,23 @@ test("comparisons: two sides side by side, and slots chosen in the URL", async (
   await expect(page.getByText(/両方に含まれる局（NHK総合・Eテレ）/).first()).toBeVisible();
   // Slots: fewer than two asks for more; an unknown slug is dropped with a notice.
   await page.goto("/compare/slots?s=no-such-slot");
-  await expect(page.getByText("見つからない枠を除きました")).toBeVisible();
-  await expect(page.getByText("枠を2つ以上選んでください")).toBeVisible();
+  await expect(page.getByRole("main").getByText("見つからない枠を除きました")).toBeVisible();
+  await expect(page.getByRole("main").getByText("枠を2つ以上選んでください")).toBeVisible();
+});
+
+test("a shared title response keeps its clean canonical and live status comes from one public request", async ({ page, request }) => {
+  const first = await request.get("/titles/8053");
+  expect(first.headers()["cache-control"]).toContain("s-maxage=3600");
+  const repeat = await request.get("/titles/8053?from=search");
+  expect(repeat.headers()["x-nextjs-cache"]).toBe("HIT");
+  expect(await repeat.text()).toMatch(/<link rel="canonical" href="[^"]*\/titles\/8053"/);
+
+  const live = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/live");
+  await page.goto("/titles/8053");
+  const response = await live;
+  expect(response.status()).toBe(200);
+  expect(Object.keys(await response.json()).sort()).toEqual(["airings", "lastSuccessAt"]);
+  await expect(page.locator("footer time")).toBeVisible();
+  await expect(page.locator("#history tbody tr").first()).toBeVisible();
+  expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth)).toBe(true);
 });

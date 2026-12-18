@@ -1,27 +1,39 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { io } from "next/cache";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 
-import { Disclosure } from "@/components/ui/controls";
-import { Badge, EmptyState, ExternalLink, FlagBadges, KeyValue, PageHeader, Section, SkeletonBlock, SlotKindBadge, WeekdayChip } from "@/components/ui/primitives";
+import { Badge, EmptyState, ExternalLink, KeyValue, PageHeader, Section, SkeletonBlock, SlotKindBadge, WeekdayChip } from "@/components/ui/primitives";
 import { MEDIUM_LABELS, type Medium } from "@/domain/coverage";
 import { formatSeason } from "@/domain/season";
-import { WEEKDAY_LABELS, formatIsoDateJa } from "@/domain/time";
-import { episodeText, formatDateShort, formatDateTime, formatStartTime, formatYearMonth } from "@/lib/format";
+import { formatDateTime, formatStartTime, formatYearMonth } from "@/lib/format";
 import { getTitleDetail, type TitleChannelGroup } from "@/server/queries/titles";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { breadcrumbJsonLd, titleJsonLd, titlePageDescription, titlePageTitle } from "@/lib/seo";
-import { headlineSlots, nextAiring } from "@/lib/title-headline";
+import { TITLE_ID } from "@/lib/route-guards";
+import { headlineSlots } from "@/lib/title-headline";
 
+import { History } from "./History";
+import { NextAiring } from "./NextAiring";
 import styles from "./title.module.css";
+
+// Validate the static route without a build-time database. Real slugs are generated on demand.
+export const ensureStatic = "navigation";
+export function generateStaticParams() {
+  return [{ slug: "0" }];
+}
+
+const readTitle = cache(async (raw: string) => {
+  const slug = decodeURIComponent(raw);
+  if (!TITLE_ID.test(slug)) return null;
+  return getTitleDetail(slug);
+});
 
 export async function generateMetadata({ params }: PageProps<"/titles/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   let title: Awaited<ReturnType<typeof getTitleDetail>>;
   try {
-    title = await getTitleDetail(decodeURIComponent(slug));
+    title = await readTitle(slug);
   } catch {
     // A database failure is not a missing title: keep the metadata neutral (the page shows the error).
     return { title: "作品", robots: { index: false } };
@@ -46,14 +58,18 @@ export default function TitlePage({ params }: PageProps<"/titles/[slug]">) {
 
 async function TitleContent({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const title = await getTitleDetail(decodeURIComponent(slug));
+  const title = await readTitle(slug);
   if (!title) notFound();
 
   const firstRun = title.groups.filter((g) => g.firstRunCount > 0);
   const headline = firstRun[0] ?? title.groups[0];
-  // The next airing depends on the time of the request, after the cached title data.
-  await io();
-  const next = nextAiring(title.groups, new Date());
+  // Only send still-possible candidates to the browser. The render time is fixed for this cache entry.
+  const upcoming = title.groups.map(({ channel, broadcasts }) => ({
+    channel: { shortName: channel.shortName },
+    broadcasts: broadcasts.filter((b) => !b.deleted && !b.missing && b.startAt.getTime() > title.asOf)
+      .map(({ startAt, animeDate, animeStartMinute, episodeNumber, episodeLabel, isRerun, deleted, missing }) =>
+        ({ startAt, animeDate, animeStartMinute, episodeNumber, episodeLabel, isRerun, deleted, missing }))
+  })).filter((group) => group.broadcasts.length > 0);
   const slotLine = headlineSlots(title.slots, headline?.channel.shortName ?? null);
 
   return (
@@ -86,7 +102,7 @@ async function TitleContent({ params }: { params: Promise<{ slug: string }> }) {
         }
       />
 
-      {headline?.regular || next || slotLine.shown.length > 0 ? (
+      {headline?.regular || upcoming.length > 0 || slotLine.shown.length > 0 ? (
         <div className={styles.headline}>
           {headline?.regular ? (
             <p className={styles.headlineMain}>
@@ -103,7 +119,7 @@ async function TitleContent({ params }: { params: Promise<{ slug: string }> }) {
               {slotLine.shown.map((slot) => (
                 <span key={slot.slug} className={styles.headlineSlot}>
                   <SlotKindBadge kind={slot.kind} />
-                  <Link href={`/slots/${encodeURIComponent(slot.slug)}`}>{slot.name}</Link>
+                  <Link prefetch={false} href={`/slots/${encodeURIComponent(slot.slug)}`}>{slot.name}</Link>
                 </span>
               ))}
               {slotLine.more > 0 ? (
@@ -113,17 +129,7 @@ async function TitleContent({ params }: { params: Promise<{ slug: string }> }) {
               ) : null}
             </p>
           ) : null}
-          {next ? (
-            <p className={styles.headlineFact}>
-              <span className={styles.headlineLabel}>次回の放送</span>
-              <span>
-                {formatIsoDateJa(next.airing.animeDate, { withWeekday: true })} <span className="mono">{formatStartTime(next.airing.animeStartMinute, "anime")}</span>
-              </span>
-              <span>{next.group.channel.shortName}</span>
-              {episodeText(next.airing.episodeNumber, next.airing.episodeLabel) ? <span className="mono">{episodeText(next.airing.episodeNumber, next.airing.episodeLabel)}</span> : null}
-              <FlagBadges isRerun={next.airing.isRerun} />
-            </p>
-          ) : null}
+          {upcoming.length > 0 ? <NextAiring groups={upcoming} /> : null}
         </div>
       ) : null}
 
@@ -148,7 +154,7 @@ async function TitleContent({ params }: { params: Promise<{ slug: string }> }) {
                   <li key={slot.slug} className={styles.slotItem}>
                     <div className={styles.slotHead}>
                       <SlotKindBadge kind={slot.kind} />
-                      <Link href={`/slots/${encodeURIComponent(slot.slug)}`} className={styles.slotName}>
+                      <Link prefetch={false} href={`/slots/${encodeURIComponent(slot.slug)}`} className={styles.slotName}>
                         {slot.name}
                       </Link>
                       {slot.channelShortName ? <span className="muted">{slot.channelShortName}</span> : null}
@@ -167,61 +173,7 @@ async function TitleContent({ params }: { params: Promise<{ slug: string }> }) {
 
           <Section id="history" title="放送履歴" description="出典に登録された各回の放送（時刻は5時切替のアニメ時刻）"
             details="変更回数は本サイトが取得後に観測した変更です。">
-            <div className={styles.histories}>
-              {title.groups.map((group, index) => (
-                <Disclosure
-                  key={group.channel.slug}
-                  defaultOpen={index === 0}
-                  summary={
-                    <span className={styles.historySummary}>
-                      <strong>{group.channel.name}</strong>
-                      <span className="muted">{group.broadcasts.length}件</span>
-                    </span>
-                  }
-                >
-                  <div className={styles.tableWrap} role="region" aria-label={`${group.channel.name}の放送履歴`} tabIndex={0}>
-                    <table className={styles.table}>
-                      <thead>
-                        <tr>
-                          <th scope="col">放送日</th>
-                          <th scope="col">時刻</th>
-                          <th scope="col">話数</th>
-                          <th scope="col">サブタイトル・備考</th>
-                          <th scope="col">区分</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {group.broadcasts.map((b) => (
-                          <tr key={b.id} className={b.deleted || b.missing ? styles.struck : undefined}>
-                            <td className="mono">
-                              {formatDateShort(b.animeDate)}
-                              <span className={b.animeWeekday === 5 ? "sat" : b.animeWeekday === 6 ? "sun" : "muted"}>({WEEKDAY_LABELS[b.animeWeekday]})</span>
-                            </td>
-                            <td className="mono">{formatStartTime(b.animeStartMinute, "anime")}</td>
-                            <td className="mono">{episodeText(b.episodeNumber, b.episodeLabel) ?? "—"}</td>
-                            <td>
-                              <div className={styles.subtitleCell}>
-                                {b.subtitle ? <span>「{b.subtitle}」</span> : null}
-                                {/* Syoboi prefixes notable notes with "!" */}
-                                {b.comment ? <span className={styles.comment}>{b.comment.replace(/^!+\s*/, "")}</span> : null}
-                              </div>
-                            </td>
-                            <td>
-                              <span className={styles.flagCell}>
-                                <FlagBadges flagNew={b.flagNew} flagFinal={b.flagFinal} isRerun={b.isRerun} rerunBasis={b.rerunBasis} flagNote={b.flagNote} />
-                                {b.deleted ? <Badge tone="danger" variant="outline">削除</Badge> : null}
-                                {b.missing ? <Badge tone="danger" variant="dashed" title="出典の再取得で見つからなくなった放送">消失</Badge> : null}
-                                {b.revisionCount > 0 ? <Badge title="本サイトが観測した変更回数">変更{b.revisionCount}</Badge> : null}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </Disclosure>
-              ))}
-            </div>
+            <History groups={title.groups.map(({ channel, broadcasts }) => ({ slug: channel.slug, name: channel.name, broadcasts }))} />
           </Section>
         </div>
 
@@ -249,7 +201,7 @@ async function TitleContent({ params }: { params: Promise<{ slug: string }> }) {
               <ul role="list" className={styles.relatedList}>
                 {title.related.map((related) => (
                   <li key={related.slug}>
-                    <Link href={`/titles/${related.slug}`}>{related.name}</Link>
+                    <Link prefetch={false} href={`/titles/${related.slug}`}>{related.name}</Link>
                     <span className="muted">{formatYearMonth(related.firstYear, related.firstMonth) ?? ""}</span>
                   </li>
                 ))}
