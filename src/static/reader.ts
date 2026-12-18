@@ -28,7 +28,7 @@ export function reader(index: Index, read: <T>(path: string) => Promise<T>) {
     const [weeks, map] = await Promise.all([Promise.all(files), titles()]);
     const test = predicate(channels, map, filter, query);
     const result = [];
-    for (const rows of weeks) for (const [id, titleId, channelId, start, end, durationMinutes, flags, rerunBasis, episodeNumber, episodeLabel, subtitle, comment] of rows) {
+    for (const rows of weeks) for (const [id, titleId, channelId, start, end, durationMinutes, flags, rerunBasis, episodeNumber, episodeLabel, subtitle] of rows) {
       const startAt = new Date(start);
       const { animeDate, weekday, animeMinute } = toAnimeTime(startAt);
       const isRerun = !!(flags & RERUN);
@@ -37,7 +37,7 @@ export function reader(index: Index, read: <T>(path: string) => Promise<T>) {
       const c = channels.find((channel) => channel.id === channelId)!;
       result.push({ id, titleId, channelId, titleSlug: t.slug, titleName: t.name, titleKnown: t.known, channelSlug: c.slug, channelShortName: c.shortName,
         startAt, endAt: new Date(end), animeDate, animeWeekday: weekday, animeStartMinute: animeMinute, durationMinutes, episodeNumber, episodeLabel, subtitle,
-        flagNew: !!(flags & NEW), flagFinal: !!(flags & FINAL), flagNote: !!(flags & NOTE), isRerun, rerunBasis, comment });
+        flagNew: !!(flags & NEW), flagFinal: !!(flags & FINAL), flagNote: !!(flags & NOTE), isRerun, rerunBasis });
     }
     return result;
   }

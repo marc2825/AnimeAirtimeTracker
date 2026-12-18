@@ -12,6 +12,14 @@ test("home renders the main entry points", async ({ page }) => {
   await page.goto("/");
   // The site name and what it lists are in the h1; the description is always shown, not folded away.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("アニメ放送枠観測所 TVアニメの放送枠一覧と年表・編成統計");
+  if (snapshot) {
+    const home = await page.locator("body").getAttribute("data-home");
+    const items = await (await page.request.get(home!)).json();
+    for (const item of items) {
+      expect(item).not.toHaveProperty("comment");
+      expect(item).not.toHaveProperty("subtitle");
+    }
+  }
   await expect(page).toHaveTitle("アニメ放送枠観測所 — TVアニメの放送枠一覧・年表と編成統計");
   await expect(page.getByText(/放送枠と編成の移り変わりを、年表・統計・番組表で調べるデータベースです/)).toBeVisible();
   await page.getByRole("link", { name: "今週の番組表" }).click();
@@ -21,6 +29,14 @@ test("home renders the main entry points", async ({ page }) => {
 
 test("schedule shows real fixture airings and links to the title", async ({ page, isMobile }) => {
   await page.goto(FIXTURE_WEEK);
+  if (snapshot) {
+    const path = await page.locator("body").getAttribute("data-index");
+    const index = await (await page.request.get(path!)).json();
+    const rows = await (await page.request.get(index.weeks["2026-11-16"])).json();
+    expect(rows.length).toBeGreaterThan(0);
+    // The final column is the episode subtitle. Free-text broadcast notes stay out of the index.
+    for (const row of rows) expect(row).toHaveLength(11);
+  }
   const link = page.getByRole("link", { name: /PSYREN/ }).first();
   await expect(link).toBeVisible();
   if (!isMobile) {

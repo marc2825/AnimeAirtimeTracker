@@ -20,7 +20,7 @@ export async function publicRows(client: Client) {
         (EXTRACT(epoch FROM b."startAt") * 1000)::float8, (EXTRACT(epoch FROM b."endAt") * 1000)::float8,
         b."durationMinutes", b."flagNew"::int * ${NEW} + b."flagFinal"::int * ${FINAL} +
         b."flagNote"::int * ${NOTE} + b."isRerun"::int * ${RERUN}, b."rerunBasis"::text,
-        b."episodeNumber", b."episodeLabel", coalesce(b.subtitle, s.subtitle), b.comment
+        b."episodeNumber", b."episodeLabel", coalesce(b.subtitle, s.subtitle)
       FROM "Broadcast" b LEFT JOIN "TitleSubtitle" s ON s."titleId" = b."titleId" AND s."episodeNumber" = b."episodeNumber"
       WHERE NOT b.deleted AND b."missingSince" IS NULL
       ORDER BY b."startAt", b."channelId", b.id`);

@@ -69,7 +69,7 @@ describe("immutable data reader", () => {
   };
   const titles: Title[] = [{ id: 2, name: "作品", slug: "2", nameEn: "ABC", known: true, shortName: null, yomi: null, sourceCategory: null, readingOrder: 1, nameOrder: 1 }];
   const t = fromAnimeTime("2026-11-16", 1530).getTime();
-  const one: WeekRow[] = [[1, 2, 1, t, t + 1800000, 30, NEW, "UNKNOWN", 1, null, "字幕", null]];
+  const one: WeekRow[] = [[1, 2, 1, t, t + 1800000, 30, NEW, "UNKNOWN", 1, null, "字幕"]];
   const groups: Groups = { 20264: [
     [2, 1, 0, 1530, 30, 0, 4, t, t + 1000, NEW],
     [2, 1, 0, 1300, 30, 0, 1, t, t, 0],
@@ -85,6 +85,7 @@ describe("immutable data reader", () => {
     const { query, seen } = testReader();
     const q = { ...filter, from: "2026-11-16", days: 7, channelSlug: null };
     expect((await query.getSchedule(q)).items[0]).toMatchObject({ animeDate: q.from, animeStartMinute: 1530, subtitle: "字幕", flagNew: true });
+    expect((await query.getSchedule(q)).items[0]).not.toHaveProperty("comment");
     expect(seen).toEqual(new Set(["one", "titles"]));
     expect((await query.getSchedule({ ...q, region: "kansai" })).items).toEqual([]);
     expect((await query.getSchedule({ ...q, rerun: "only" })).items).toEqual([]);

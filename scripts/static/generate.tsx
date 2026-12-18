@@ -133,7 +133,12 @@ async function publish(client: pg.Client, assets: Assets) {
     airings: await q.getAiringWindow(animeDayRange(day).start.toISOString(), animeDayRange(addDays(day, 2)).end.toISOString())
   }));
   const today = await q.getSchedule({ from: day, days: 3, region: "kanto", channelSlug: null, rerun: "exclude", allKinds: false });
-  const homePath = await release.data(today.items);
+  // The home panel needs only these fields. Never serialize a full server query result.
+  const homePath = await release.data(today.items.map(item => ({
+    id: item.id, animeDate: item.animeDate, animeStartMinute: item.animeStartMinute, durationMinutes: item.durationMinutes,
+    channelShortName: item.channelShortName, titleName: item.titleName, titleSlug: item.titleSlug,
+    episodeNumber: item.episodeNumber, episodeLabel: item.episodeLabel, flagNew: item.flagNew, flagFinal: item.flagFinal
+  })));
   for (const [path, page] of Object.entries(fixed)) await render(path, page, null);
   for (const [path, page] of Object.entries(interactive)) await render(path, page, null, { index: indexPath, day });
   const latest = Math.min(covered.at(-1)!, seasonOrdinal(currentSeason()));

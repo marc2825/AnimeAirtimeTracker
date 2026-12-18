@@ -1,5 +1,6 @@
 import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
+import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -40,6 +41,7 @@ export default function SeasonPage({ params, searchParams }: PageProps<"/seasons
 }
 
 const SeasonContent = queryView(async function SeasonContent({ params, searchParams }: { params: Promise<{ season: string }>; searchParams: Promise<RawSearchParams> }) {
+  await io(); // The last published season depends on the current anime date.
   const season = parseSeasonId((await params).season);
   if (!season) notFound();
   const query = await searchParams;

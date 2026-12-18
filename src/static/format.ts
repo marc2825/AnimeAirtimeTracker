@@ -1,7 +1,7 @@
 import type { ChannelInfo } from "@/server/queries/common";
 import type { SlotDetail, SlotListItem } from "@/server/queries/slots";
 
-export const FORMAT = 1;
+export const FORMAT = 2;
 
 export interface Title {
   id: number;
@@ -19,7 +19,7 @@ export interface Title {
 
 export type WeekRow = [
   id: number, title: number, channel: number, start: number, end: number, duration: number,
-  flags: number, basis: string, number: number | null, label: string | null, subtitle: string | null, comment: string | null
+  flags: number, basis: string, number: number | null, label: string | null, subtitle: string | null
 ];
 export const NEW = 1, FINAL = 2, NOTE = 4, RERUN = 8;
 
