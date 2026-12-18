@@ -1,13 +1,17 @@
 type Item = { Key: string; Size: number; LastModified: string };
 export function budget(items: Item[], extraBytes: number, now = Date.now()) {
   let bytes = extraBytes;
-  const counts = { history: 0, monthly: 0, failed: 0 };
+  const counts = { history: 0, monthly: 0, failed: 0, probes: 0 };
   for (const item of items) {
     if (!Number.isSafeInteger(item.Size) || item.Size < 0) throw new Error("Invalid R2 object size");
     bytes += item.Size;
     const group = item.Key.split("/")[0];
     if (group !== "history" && group !== "monthly" && group !== "failed") continue;
-    counts[group]++;
+    // Locked staging probes stay for up to 90 days. Include their bytes and age,
+    // but never count a 36-byte UUID as a recoverable database generation.
+    if (item.Size === 36 && /^(history|monthly|failed)\/probe-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.txt$/.test(item.Key)) {
+      counts.probes++;
+    } else counts[group]++;
     const age = (now - Date.parse(item.LastModified)) / 86400000;
     if (!Number.isFinite(age) || age > (group === "monthly" ? 93 : 10)) throw new Error("Check R2 lifecycle: expired objects");
   }

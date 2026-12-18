@@ -32,6 +32,19 @@ describe("private bucket configuration", () => {
     expect(() => auditListing([{ ...current, size: -1 }], false)).toThrow("size");
     expect(() => auditListing(Array(1000).fill(current), false)).toThrow("listing");
   });
+
+  it("keeps locked probes in the size and expiry checks without counting them as recovery points", () => {
+    const now = Date.parse("2026-12-18T00:00:00Z");
+    const current = { key: "current.v1", size: 128, storage_class: "Standard", last_modified: new Date(now).toISOString() };
+    const probe = { ...current, key: "monthly/probe-" + crypto.randomUUID() + ".txt", size: 36 };
+    const months = ["09","10","11","12"].map(month => ({ ...current, key: "monthly/2026-" + month + ".bin" }));
+    expect(auditListing([current, ...months, probe], true, now)).toEqual({
+      history: 0, monthly: 4, failed: 0, probes: 1, projectedBytes: 676
+    });
+    expect(() => auditListing([current, probe], true, now)).toThrow("monthly");
+    expect(() => auditListing([probe], false, now + 94 * 86400000)).toThrow("lifecycle");
+    expect(() => auditListing([...months, { ...probe, size: 128 }], false, now)).toThrow("limit");
+  });
 });
 
 describe("production deployment and monitoring", () => {

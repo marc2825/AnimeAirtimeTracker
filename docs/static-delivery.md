@@ -94,6 +94,8 @@ flowchart TD
 | 3年後 | +300 MB | 118.58 MB | 5.42 GB | 10,942 | $0 |
 | 5年後 | +500 MB | 154.44 MB | 7.06 GB | 12,064 | $0 |
 
+検証バケットを今回の実測0.43 GBのまま併存させる保守的な単純合計は現在3.39 GB、3年後5.85 GB、5年後7.49 GB。失敗世代の蓄積、別バケットや他サービスも含めて使用量を確認する。無料枠10 GB-monthはアカウント単位の日次ピーク平均。検査の9 GB上限は単一バケットの書込制限であり請求上限ではない。
+
 GitHub月次CMSは90日保持。現状4個なら約259 MB、5年後4個なら約618 MB。公開リポジトリの標準ランナー無料とArtifact保存の契約枠は別にBillingで確認する。[GitHubの利用制限](https://docs.github.com/en/actions/reference/limits)と保持期間の変更も見る。ジョブは70分、うち通常取得45分、補完15分まで。新しいArtifactを作れない場合も直前の公開版を維持できる。
 
 R2は8 GB、動的7万回/日、単体20 MiB、16,000資産で見直す。保持期間を変える前に外部復元を確認し、ロック、失効、監視を同時に見直す。12 GB-monthなら現単価で保存超過約 $0.030、新単価で $0.037。サイト生成は2万ファイル超で停止する。
@@ -145,6 +147,9 @@ R2は8 GB、動的7万回/日、単体20 MiB、16,000資産で見直す。保持
 
 - 12月18日、検証バケットの設定参照は全てHTTP 200。Standard、管理ドメイン無効、カスタムドメイン0。オブジェクトの読取用URLを公開するWorker等の有無は別途運用者が確認する。履歴3、月次1、失敗0。設定参照用トークンの一覧とS3の合計はともに366,268,270バイト。
 - 初回のロックは0件、自動削除は未完了の分割アップロードを7日後に破棄する規則のみ。設定検査は5件の不足で失敗。各プレフィックスに新規作成した小さな試験ファイルは上書き200、削除204、再読込404。保護が働かないことを確認し、前後の保存数・容量に変化なし。既存の退避データは操作していない。
+- 保護設定後は `node scripts/static/policy.mjs check` と `monitor` が実環境で成功。管理ドメイン無効、カスタムドメインなし、Standard。履歴と月次は試験ファイルのETag指定上書き・削除の4操作全てで409 `ObjectLockedByBucketPolicy`。再読込は200で内容一致。対照のfailedは上書き200・削除204・再読込404。
+- 検証正本のDB内容を変えず第3世代から第4世代へ条件付き更新し、旧正本の暗号文を履歴から再取得。親ハッシュ、14表、11シーケンス、同期位置・履歴を照合した。既存の履歴3件、月次1件、サイトキャッシュ1件はSHA-256とETagが不変。月次の再保存で既存世代を上書きせず、月次と12月18日補完版の別DB復元にも成功した。検証の第4世代は本番投入元にしない。
+- 検証バケットは430,064,359バイト。正本・サイト各1、履歴4、月次1、失敗0、試験ファイル2。試験ファイルは世代数に含めず、容量と年齢は検査する。正本とサイトに失効予定はなく、保護対象には期限ヘッダーあり。**後日確認**として履歴の試験ファイルは2026年12月25日、月次は2027年3月18日の各15:14:40 JST以降、削除の反映を待って一覧からの消滅を確認する。failedは試験で明示削除したため自動失効は未実測。
 - R2への再接続をせず、復元検査済みの検証用コピーから月次CMSを作成。所有者鍵で空のPG18に2回復元・照合した。認証付き検証Workerは生成物と同じ取得時刻を返し、違う時刻との比較は失敗した。新しい配信経路による本番Artifactの取得・外部への障害通知は有効化後の受入項目。
 
 ### モバイルの実測
@@ -185,28 +190,57 @@ npm run test:e2e:static
 
 ### アカウントと設定
 
-1. 承認後に Cloudflare → R2 Object Storage → Create bucket で専用の `anime-airtime-tracker-production`（Standard）を作る。検証用の `anime-airtime-tracker-staging`、暗号鍵、正本は引き継がない。空きと他サービスの使用量を確認する。R2は[無料枠](https://developers.cloudflare.com/r2/pricing/)超過分が従量課金になる。
-2. Workers & Pagesで第一候補 `anime-airtime-tracker` が未使用であることを確認する。既存名との衝突時は停止する。初回のWrangler配備で作成するため事前に公開用の仮サイトは作らない。既存のアカウントサブドメインを使用し、`https://anime-airtime-tracker.<現在のサブドメイン>.workers.dev` を正規URLにする。[workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) は個人運用向け。独自ドメイン・DNS・共有サブドメイン・他Workerは変更しない。R2のバインド、Workers Cache、版別URLを有効にしない。
-3. GitHub → Settings → Environments → `production` → Deployment branches and tags でSelected branches and tagsを選び、branch `main` だけを許可する。12月18日時点で確認済み。無人運用には毎回の承認待ちを避ける。保護はmainのレビューと権限管理で行う。下表のSecretsはこのEnvironment、変数はSettings → Secrets and variables → Actions → Variablesに登録する。通常のCIには渡さない。
-4. R2 → Manage API tokens から対象バケットだけのObject Read & Writeキーを発行。別にAPI Tokensで対象アカウントのWorkers Scripts編集用とWorkers R2 Storage読取用を分ける。アカウント単位の権限は他Workerにも及び得るため、配備先名とURLもコードで照合する。バケット設定の編集権限をActionsに渡さない。
+本番環境を用意するオーナー向けの入力表。検証環境の設定は本番に継承されない。契約の追加、正本投入、公開、マージ、旧経路停止は各操作の承認後に行う。秘密値をPR、ログ、画面共有、チャットに載せない。
 
+#### Cloudflareの画面別設定
 
-- Cloudflare アカウント、Workers Free、[R2 の利用登録](https://developers.cloudflare.com/r2/get-started/)、専用の非公開 Standard バケット、独自ドメインを使うならDNSと [Workers Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) が必要。R2の公開URL・公開ドメイン・CDN公開は無効。管理者が課金・利用通知とバケットの[ライフサイクル](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)を設定する。`history/` と `failed/` は7日、`monthly/` は90日、**`current.v1` と `site.v1` は期限なし**。バケット全体に失効規則を設定しない。
-- 既存のVercel、Neonと月次バックアップ用秘密鍵を保持する。移行中の連絡先と監視先を決め、Google Search Console と必要なら Bing Webmaster Tools の新旧プロパティを用意する。
-
-| 設定先 | 名前 | 用途 |
+| 画面 | 操作・値 | 権限と注意点 |
 | --- | --- | --- |
-| GitHub リポジトリ変数 | `STATIC_PIPELINE`、`INGEST_ENABLED` | 前者が `true` なら静的ジョブだけが main で実行される。後者が `true` の時だけ定期・手動取得を許可。両ジョブは同じ concurrency group `ingest` |
-| 同上 | `STATIC_SITE_URL`、`STATIC_WORKER_NAME`、`SNAPSHOT_BUCKET` | 公開HTTPS origin（末尾スラッシュなし）、対象Worker名、非公開バケット名。上記のURL、Worker名、バケット名を使用。Wranglerの設定に既定名は置かない |
-| 同上 | `SITE_URL`、`GOOGLE_SITE_VERIFICATION`、`BING_SITE_VERIFICATION` | 旧経路の監視先と任意のHTML所有権タグ。静的運用中の監視は STATIC_SITE_URL を直接参照する |
-| 同上 | `SUBTITLE_BACKFILL_PER_RUN`、`MIGRATE_ON_PUSH`、`WEB_DB_ROLE` | 字幕数は従来設定を引き継ぐ。後二つは旧系用。静的経路では自動Neon移行・定期ロール監査・定期Neon退避を抑止。手動の旧ジョブは引き続きNeonを操作する |
-| production Secrets | `SYOBOI_USER_AGENT` | 既存の識別用UA。取得ステップのみに渡す。旧系の `DIRECT_DATABASE_URL` を静的ジョブに渡さない |
-| 同上 | `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN` | アカウントIDと対象アカウントに限定した Worker Scripts 編集用トークン。ルート・ドメインは管理画面で設定。トークンは配備ステップ専用 |
-| 同上 | `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` | [指定バケットの Object Read & Write](https://developers.cloudflare.com/r2/api/tokens/) のS3互換キー。状態操作時のみ `AWS_ACCESS_KEY_ID` と `AWS_SECRET_ACCESS_KEY` に渡す |
-| 同上 | `SNAPSHOT_KEY` | 暗号学的乱数32バイトの16進64桁。秘密管理ツールで作り別媒体にも保管。ログに表示しない。月次CMSの秘密鍵とは別管理 |
-| production Secrets | `R2_POLICY_READ_TOKEN` | Ingestの事前検査とMonitor用の設定・一覧読取権限。配備・書込用の鍵と分離する |
-| production Secrets | `INGEST_HEARTBEAT_URL`、`MONITOR_HEARTBEAT_URL` | [外部監視](#外部監視と通知)のチェック別URL。未設定の場合は警告のみで、無人運用の受入は保留 |
-| 復元・生成用 | `DATABASE_URL`、`DIRECT_DATABASE_URL`、`VERIFY_DATABASE_URL`、`PGOPTIONS`、`APP_ENV`、`SITE_URL` | 使い捨てPG、同じPG、空の別DB、UTC、本番は `production`、公開URL。ローカルのURLはループバック限定。Actionsでは固定digestのPG18を `PG_IMAGE` で使用。ローカルでは未指定にしPG18コマンドをPATHに置く |
+| Workers & Pages → Overview | 現在のアカウントIDと共有サブドメインを確認。Worker名は `anime-airtime-tracker` | IDは下記のSecret。既存名と衝突したら停止。共有サブドメインや他Workerは変更しない |
+| Workers & Pages → 利用プランと配備先 | Workers Free。初回の承認済みWrangler配備で作成 | 仮サイトを公開しない。Workers Cache、R2バインド、独自ドメイン、DNS設定は不要 |
+| 対象Worker → Settings → Domains & Routes | [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) 有効、Preview URLs 無効 | 初回配備後に確認。`wrangler.jsonc` は `workers_dev: true`、`preview_urls: false` |
+| R2 Object Storage → Overview → Create bucket | `anime-airtime-tracker-production`、Standard、通常の自動配置 | 新しい空バケットを使う。検証用正本や鍵を引き継がない |
+| 対象バケット → Settings | Public Development URL 無効、Custom Domains 空。[ロック2件と失効3件](#r2設定と復旧鍵)を登録 | 保持規則の編集は管理者の初期設定。Actionsに編集権限を渡さない |
+| R2 Object Storage → Manage API tokens → Create Account API token | 例 `aat-production-objects`。Object Read & Write → Apply to specific buckets only → 上記1バケット | [S3用の鍵ペア](https://developers.cloudflare.com/r2/api/tokens/)を発行。Admin権限は付けない |
+| Manage account → Account API tokens → Create token | 例 `aat-production-deploy`。Account → Workers Scripts → Edit | 対象アカウントだけ。Zone、DNS、R2の編集権限は不要。配備ステップ専用 |
+| 同じ画面で別トークン | 例 `aat-production-policy`。Account → Workers R2 Storage → Read | 対象アカウントだけ。設定と一覧を読む。書き込み用とは分離 |
+| Billing → 利用状況・通知 | 現プランとアカウント合算の使用量、受信先を確認 | 追加契約は行わない。通知は支出上限ではない。無料で設定可能な通知だけを利用 |
+
+[トークン作成画面](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)が新しい表示なら Settings → Account settings → Account API tokens を使用する。[Account権限](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)は同一アカウントの他リソースにも及び得る。Actionsは対象名・URL・バケット名を照合する。トークンの有効期限と更新担当を記録し、無人運用中の期限切れを避ける。
+
+#### GitHubの画面別設定
+
+[Settings → Environments](https://github.com/marc2825/AnimeAirtimeTracker/settings/environments) → `production` → Deployment branches and tags は [Selected branches and tags](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) で branch `main` だけを許可する。12月18日に確認済み。毎回承認待ちになる設定は無人化前に確認し、mainへの変更をレビューする。既存の旧経路用Secretsは維持する。
+
+**同じ画面の Environment secrets → Add environment secret** で以下を1件ずつ登録する。既存のRepository Secretと同名ならEnvironment側が優先される。
+
+| Secret名 | 入力する値 |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | 上記のCloudflareアカウントID。ゾーンIDとは異なる |
+| `CLOUDFLARE_API_TOKEN` | Workers Scripts Editの配備用APIトークン |
+| `R2_POLICY_READ_TOKEN` | Workers R2 Storage Readの設定監視用APIトークン |
+| `R2_ACCESS_KEY_ID` | バケット限定キーのAccess Key ID |
+| `R2_SECRET_ACCESS_KEY` | 同じペアのSecret Access Key。ActionsのR2処理だけでAWS形式の変数名に変換 |
+| `SNAPSHOT_KEY` | 本番専用の暗号学的乱数32バイトを16進64桁で保存。初回seedにも同一値を使用 |
+| `SYOBOI_USER_AGENT` | 既存の識別用UA。Repository Secretが有効なら移行時の二重登録は不要 |
+| `INGEST_HEARTBEAT_URL` | Healthchecks.ioの更新用チェックのUUID形式のPing URL |
+| `MONITOR_HEARTBEAT_URL` | 日次用チェックの別のPing URL。[設定方法と受入試験](#外部監視と通知)を参照 |
+
+**[Settings → Secrets and variables → Actions → Variables](https://github.com/marc2825/AnimeAirtimeTracker/settings/variables/actions) → New repository variable** で設定する。ジョブ開始条件に使用するためリポジトリ変数に置く。スイッチ類は承認時に順番に変更し、一括投入しない。
+
+| Variable名 | 値・変更時期 |
+| --- | --- |
+| `STATIC_WORKER_NAME` | `anime-airtime-tracker` |
+| `STATIC_SITE_URL` | `https://anime-airtime-tracker.<現在のサブドメイン>.workers.dev`。末尾スラッシュなし。検証ホスト名のWorker部分だけを本番名に置換する |
+| `SNAPSHOT_BUCKET` | `anime-airtime-tracker-production` |
+| `STATIC_PIPELINE` | 準備中は未設定または `false` を維持。本番seedと復元検査完了後に承認を得て `true` |
+| `INGEST_ENABLED` | 現状維持。承認後の旧系停止時に `false`、新経路を有効にしてから `true` |
+| `MIGRATE_ON_PUSH` | 旧経路用。切り替え時に `false` を確認 |
+| `SITE_URL` | 旧系の監視先は復旧用に控える。静的ジョブは `STATIC_SITE_URL` を直接利用 |
+| `SUBTITLE_BACKFILL_PER_RUN`、`WEB_DB_ROLE` | 既存値を維持。静的配信には旧DB用ロール不要 |
+| `GOOGLE_SITE_VERIFICATION`、`BING_SITE_VERIFICATION` | 任意。所有権確認用metaタグのcontent値があるときのみ |
+
+**ローカル専用**のCMS秘密鍵はGitHubへ渡さない。Actionsの `DATABASE_URL`、`DIRECT_DATABASE_URL`、`VERIFY_DATABASE_URL` は一時PG用にジョブ内で設定済み。本番移行作業でもPrismaの実行前に前二者を同じ空のローカルDBに明示し、検査用は別の空DBにする。既存のVercel・Neonの権限と復帰手順を控える。
 
 Node 24、tar、OpenSSL、PostgreSQL 18のクライアントを用意する。R2への通信は固定版aws4fetchでSigV4署名し、Content-MD5を添える。S3互換の環境名へ変換するのはR2処理だけ。配備にはWorker用のトークンだけを渡す。Gitへの追加、画面への鍵の出力、環境変数一括転送を避ける。スクラッチ領域は0700、ファイルは0600で通常終了と例外時に平文を除去する。強制終了に備えて暗号化ディスクか使い捨てランナーを用いる。
 
@@ -261,16 +295,30 @@ Node 24、tar、OpenSSL、PostgreSQL 18のクライアントを用意する。R2
 
 ### 外部監視と通知
 
-1. GitHubの通知設定でActionsの失敗メールを有効にし、定期実行者の受信を確認する。さらに[Healthchecks.io](https://healthchecks.io/pricing/)の無料枠で別々のチェックを2個作る。[SimpleのPeriodとGrace Time](https://healthchecks.io/docs/configuring_checks/)を下表の値にして受信先を検証する。課金が必要なら登録を止める。
-2. 各チェックの [UUID方式のURL](https://healthchecks.io/docs/http_api/) を対応するEnvironment Secretに保存する。成功で本文なしのPOST、失敗で `/fail` へのPOSTを行う。リダイレクトは拒否し、ログ・DB・応答本文を外部へ送らない。停止・キャンセル・通知処理自体の失敗は予定時間超過でも検知できる。
+GitHub自体の停止は、外部に届く定期信号が途絶えたことで検知する。監視先の登録と動作確認が終わるまで無人運用を開始しない。以下の名前は推奨値。2つのSecret名はコードと一致させる。
 
-   | Secret | Period | Grace Time | 成功通知の条件 |
-   | --- | ---: | ---: | --- |
-   | `INGEST_HEARTBEAT_URL` | 6時間 | 8時間 | 定期差分または手動updateの成功。recentやpublishだけでは更新しない |
-   | `MONITOR_HEARTBEAT_URL` | 24時間 | 12時間 | 公開の鮮度、R2、GitHub月次退避、定期実行の維持処理が全て成功 |
+| 画面 | 入力または確認する内容 |
+| --- | --- |
+| Healthchecks.io → [Sign Up](https://healthchecks.io/pricing/) | オーナーが旅行中も使えるメールアドレスを登録・確認。Hobbyist（月額0ドル、20チェックまで）の2枠を使う。支払い設定は不要 |
+| Projects | `AnimeAirtimeTracker` を選択または作成する。管理APIキーは不要 |
+| Checks → Add Check | 以下の2件を別々に作成する。[Simple](https://healthchecks.io/docs/configuring_checks/) を選び、PeriodとGrace Timeを入力。両方ともHTTP POSTを許可し、可能ならOnly POSTにする。本文フィルターなし |
+| [Integrations](https://healthchecks.io/docs/configuring_notifications/) → Email | オーナー本人がスマホで受信できるメールアドレスを確認。必要なら追加して認証する。障害と復旧の通知を両方受信する。予備は本人の別メール等 |
+| Checks → 各チェック詳細 → Integrations | 作成したメール連携を2件ともON。Ping URLはそれぞれGitHubの `production` のSecretへ格納 |
+| GitHub → 個人のSettings → Notifications → Actions | 実行失敗のメール通知を有効化。定期実行者が受信できることを確認 |
 
-3. 公開後は外形監視サービスでも `STATIC_SITE_URL` の `/api/health` を15分ごとにGETし、200以外・タイムアウトで通知する。手動の初回updateとMonitorで両チェックが成功になるまで監視開始とみなさない。テスト用チェックで障害・無通信・復旧の各通知を実際に受信する。通知先や監視サービスのアカウントは所有者が管理する。
-4. 通知時は最終成功時刻、Actionsの実行履歴、R2容量と保持規則を確認する。スケジュール欠落ならmainのupdateを1回実行し、必要時にrecentを追加する。データ確定済みで配信のみ失敗ならpublishを使う。監視は補助であり、登録していない期間の障害や通知到達を保証できない。
+| チェック名 | Period | Grace Time | 最終成功からの無通信判定 | Secretと成功条件 |
+| --- | ---: | ---: | ---: | --- |
+| `aat-production-update` | 6時間 | 8時間 | 14時間 | `INGEST_HEARTBEAT_URL`。定期差分または手動updateの成功。recentやpublishだけでは更新しない |
+| `aat-production-monitor` | 24時間 | 12時間 | 36時間 | `MONITOR_HEARTBEAT_URL`。鮮度・R2・GitHub月次退避・定期実行維持の全検査成功 |
+
+[UUID方式のURL](https://healthchecks.io/docs/http_api/) は `https://hc-ping.com/<UUID>` の形式だけを使う。末尾の `/fail`、`/start`、空白、引用符を付けない。Secret値は非公開。ジョブは成功時に本文なしでPOSTし、明示的な失敗ではコード側で `/fail` を追加する。リダイレクトは拒否し、ログ、DB、例外情報を送信しない。未設定時は警告のみで信号は送られない。ジョブ開始前の失敗、キャンセル、通知処理そのものの失敗も無通信で検知する。
+
+**受入試験**
+
+1. 通知先のテスト送信を本人が受信する。短いPeriodの使い捨てチェックで初回成功、失敗、復旧、無通信、再復旧の順に確認する。本番チェックへ模擬成功を送らない。
+2. 公開承認後はmainでIngestのupdateとMonitorを手動実行し、各チェックに該当する成功信号と直近時刻が表示されることを確認。定期差分2回と日次再取得1回、初回月次Artifactのダウンロード、照合、別環境での復元を確認する。
+3. Healthchecks.ioはサイト自体のHTTP巡回を行わない。別の無料の外形監視で公開先の `/api/health` を15分ごとにGETし、200以外とタイムアウトを同じ本人宛に通知する。検証Workerの認証情報を渡さない。監視アカウントの作成・通知受信はオーナーが行う。
+4. 障害時は最終成功時刻・Actionsの実行履歴・R2容量と保持規則を確認する。スケジュール欠落ならmainのupdateを1回実行し、必要時にrecentを追加。データ確定済みで配信のみ失敗ならpublishを使う。配備後の異常では下記の復旧手順を使う。
 
 ### 復旧とロールバック
 
