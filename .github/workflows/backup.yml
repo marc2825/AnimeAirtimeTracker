@@ -16,10 +16,11 @@ permissions:
 # differ, so backup and ingest never run at the same time.
 concurrency:
   group: ingest
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   backup:
+    if: github.event_name == 'workflow_dispatch' || vars.STATIC_PIPELINE != 'true'
     runs-on: ubuntu-latest
     # The owner connection string lives in this environment, which only main can use; until it is set there,
     # the repository secret of the same name is used.
@@ -32,6 +33,7 @@ jobs:
         image: postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
         env:
           POSTGRES_USER: postgres
+          POSTGRES_INITDB_ARGS: "--locale-provider=builtin --locale=C.UTF-8"
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: restore_check
         ports: ["5432:5432"]

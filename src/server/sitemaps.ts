@@ -7,7 +7,8 @@ import { connection } from "next/server";
 
 import { ANALYSIS_SLUGS } from "@/analysis/slugs";
 import { TRACKED_CHANNELS } from "@/domain/coverage";
-import { currentSeason, seasonFromOrdinal, seasonId, seasonOrdinal, shiftSeason } from "@/domain/season";
+import { currentSeason, seasonFromOrdinal, seasonId, seasonOrdinal } from "@/domain/season";
+import { publishedSeasons } from "@/lib/route-guards";
 import { currentAnimeDate } from "@/domain/time";
 import { siteUrl } from "@/lib/site";
 import {
@@ -37,11 +38,8 @@ async function entriesFor(file: SitemapFile, url: (path: string) => string, now:
       const seasonChanged = new Map(changes.seasons.map((row) => [row.ordinal, row.lastModified]));
       const channelChanged = new Map(changes.channels.map((row) => [row.slug, row.lastModified]));
       const current = seasonOrdinal(currentSeason(now));
-      // Up to next season (season pages further ahead are 404s); shiftSeason also crosses the year correctly.
-      const last = seasonOrdinal(shiftSeason(currentSeason(now), 1));
       return [
-        ...covered
-          .filter((ordinal) => ordinal <= last)
+        ...publishedSeasons(covered, now)
           .map((ordinal) => ({
             url: url(`/seasons/${seasonId(seasonFromOrdinal(ordinal))}`),
             lastModified: pastLastModified(seasonChanged.get(ordinal), now),

@@ -19,6 +19,7 @@ src/generated/
 # Local data (embedded PostgreSQL cluster, raw dumps, backups)
 .data/
 *.dump
+/static.dump.cms
 *.sql.gz
 
 # Tests & verification artifacts
@@ -44,3 +45,6 @@ Thumbs.db
 .codex/
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Local Cloudflare emulation
+.wrangler/

@@ -33,7 +33,9 @@ const STATUS_LABEL: Record<string, string> = { SUCCEEDED: "成功", FAILED: "失
 export default function StatusPage() {
   return (
     <div className="container">
-      <PageHeader title="データ更新状況" lead="実際の取得履歴（停止や失敗もそのまま表示）" />
+      <PageHeader title="データ更新状況" lead={process.env.STATIC_SITE === "true"
+        ? "公開時点の取得履歴です。公開に至らなかった更新の失敗は表示されません。"
+        : "実際の取得履歴（停止や失敗もそのまま表示）"} />
       <Suspense fallback={<SkeletonBlock rows={6} label="更新状況を読み込み中" />}>
         <StatusContent />
       </Suspense>

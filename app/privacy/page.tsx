@@ -19,21 +19,28 @@ export const metadata: Metadata = {
  * fonts served from this site. Update this page before adding anything that collects or sends visitor information.
  */
 export default function PrivacyPage() {
+  const snapshot = process.env.STATIC_SITE === "true";
   return (
     <div className="container">
-      <PageHeader title="プライバシーポリシー" lead={`${SITE_NAME}が扱う利用者の情報`} meta={<span className="muted">最終更新 {POLICIES_UPDATED}</span>} />
+      <PageHeader title="プライバシーポリシー" lead={`${SITE_NAME}が扱う利用者の情報`} meta={<span className="muted">最終更新 {snapshot ? "2026年12月18日" : POLICIES_UPDATED}</span>} />
       <div className={styles.prose}>
         <section id="summary">
           <h2>概要</h2>
           <ul>
             <li>本サイトには、アカウント登録・入力フォーム・コメント機能はありません。</li>
-            <li>ページの閲覧数を集計するため、Vercel Web Analytics を使っています（下記）。Cookie は使いません。</li>
+            {snapshot ? <li>アクセス解析用のスクリプトや Cookie は使っていません。</li> : <li>ページの閲覧数を集計するため、Vercel Web Analytics を使っています（下記）。Cookie は使いません。</li>}
             <li>広告は掲載していません。</li>
             <li>ブラウザには、表示の設定を2つだけ保存します（下記）。サーバーには送信しません。</li>
             <li>サイトの配信を委託している事業者のシステムに、通信の記録が残ります（下記）。</li>
           </ul>
         </section>
 
+        {snapshot ? (
+          <section id="analytics">
+            <h2>アクセス解析</h2>
+            <p>配信事業者が集計するリクエスト数などを運用に利用します。閲覧者を識別するための計測用プログラムは設置していません。</p>
+          </section>
+        ) : (
         <section id="analytics">
           <h2>アクセス解析（Vercel Web Analytics）</h2>
           <p>
@@ -55,6 +62,7 @@ export default function PrivacyPage() {
             を参照してください。
           </p>
         </section>
+        )}
 
         <section id="browser">
           <h2>ブラウザに保存する情報</h2>
@@ -71,11 +79,16 @@ export default function PrivacyPage() {
 
         <section id="hosting">
           <h2>配信事業者による記録</h2>
-          <p>
+          {snapshot ? (
+            <p>
+              配信には Cloudflare, Inc.（米国）を利用します。IP アドレス、閲覧した URL（検索条件を含む）、日時、ブラウザの種類などが通信や不正利用防止のために処理・記録されることがあります。詳しくは
+              <ExternalLink href="https://www.cloudflare.com/privacypolicy/">Cloudflare のプライバシーポリシー</ExternalLink>をご確認ください。
+            </p>
+          ) : <p>
             本サイトは Vercel Inc.（米国）のホスティングで配信しています。ページを開くと、通信のために IP アドレス、ブラウザの種類（User-Agent）、アクセスしたURL、日時などが同社のシステムで処理され、記録されることがあります。記録の保存期間と取り扱いは
             <ExternalLink href="https://vercel.com/legal/privacy-policy">Vercel のプライバシーポリシー</ExternalLink>
             によります。
-          </p>
+          </p>}
           <p>運営者は、障害の調査と不正なアクセスへの対処のために、この記録を参照することがあります。それ以外の目的には使いません。</p>
           <p>番組データを保存しているデータベースには、利用者の情報は保存していません。文字（フォント）も本サイトから配信しており、閲覧時に外部のフォント配信サービスへは接続しません。</p>
         </section>

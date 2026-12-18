@@ -1,0 +1,2 @@
+/** Resolve the theme before first paint: stored choice, else OS preference. Follows OS changes until the user picks. */
+export const themeScript = `(function(){var d=document.documentElement,m=window.matchMedia('(prefers-color-scheme: dark)');function s(){var t=null;try{t=localStorage.getItem('theme')}catch(e){}d.dataset.theme=(t==='light'||t==='dark')?t:(m.matches?'dark':'light')}s();try{m.addEventListener('change',function(){var t=null;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='light'&&t!=='dark')s()})}catch(e){}})();`;

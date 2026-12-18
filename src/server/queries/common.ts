@@ -1,8 +1,11 @@
 import { Prisma } from "@/generated/prisma/client";
-import { ANIME_CATEGORIES, channelSlugsFor, type NetworkKey, type RegionKey } from "@/domain/coverage";
+import { ANIME_CATEGORIES, type NetworkKey, type RegionKey } from "@/domain/coverage";
 import { seasonInstantRange, type Season } from "@/domain/season";
 import type { Weekday } from "@/domain/time";
 import { LENGTHS, TIME_BANDS, type LengthKey, type RerunMode, type TimeBand } from "@/lib/search-params";
+
+import { resolveChannelIds } from "@/lib/programming";
+export { resolveChannelIds } from "@/lib/programming";
 
 import { datasetCacheProfile } from "../cache";
 import { db } from "../db";
@@ -60,16 +63,6 @@ export interface AiringFilter {
   rerun: RerunMode;
   allKinds: boolean;
   titleIds?: number[];
-}
-
-/** Resolve channel, or region ∩ network, to channel ids (null = all tracked channels). A channel wins. */
-export function resolveChannelIds(channels: ChannelInfo[], filter: Pick<AiringFilter, "region" | "network" | "channelSlug">): number[] | null {
-  if (filter.channelSlug) {
-    const channel = channels.find((c) => c.slug === filter.channelSlug);
-    return channel ? [channel.id] : [];
-  }
-  const slugs = channelSlugsFor(filter.region ?? null, filter.network ?? null);
-  return slugs ? channels.filter((c) => slugs.has(c.slug)).map((c) => c.id) : null;
 }
 
 /** Prisma where-clause for public airing queries. Deleted and vanished airings are always excluded. */

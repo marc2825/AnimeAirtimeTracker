@@ -30,7 +30,7 @@ export function ScrollToEnd({ children, className, label }: { children: ReactNod
     };
   }, []);
   return (
-    <div ref={ref} className={className} role="region" aria-label={label} tabIndex={0}>
+    <div data-scroll-end="" ref={ref} className={className} role="region" aria-label={label} tabIndex={0}>
       {children}
     </div>
   );

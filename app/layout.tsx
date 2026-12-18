@@ -6,6 +6,7 @@ import { type ReactNode } from "react";
 import { LiveLayout } from "@/components/layout/NowAiring";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
+import { themeScript } from "@/lib/theme";
 import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 
 import "@/styles/tokens.css";
@@ -16,9 +17,6 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "sw
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" });
 // Japanese glyphs are split into unicode-range chunks; only the latin subset is preloaded. 900 is for headings.
 const notoSansJp = Noto_Sans_JP({ subsets: ["latin"], weight: ["400", "500", "700", "900"], variable: "--font-noto-jp", display: "swap", preload: false });
-
-/** Resolve the theme before first paint: stored choice, else OS preference. Follows OS changes until the user picks. */
-const themeScript = `(function(){var d=document.documentElement,m=window.matchMedia('(prefers-color-scheme: dark)');function s(){var t=null;try{t=localStorage.getItem('theme')}catch(e){}d.dataset.theme=(t==='light'||t==='dark')?t:(m.matches?'dark':'light')}s();try{m.addEventListener('change',function(){var t=null;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='light'&&t!=='dark')s()})}catch(e){}})();`;
 
 export const metadata: Metadata = {
   metadataBase: siteUrl(),

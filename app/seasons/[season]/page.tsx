@@ -1,4 +1,6 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
+import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -7,6 +9,7 @@ import { SegmentedLinks } from "@/components/ui/controls";
 import { EmptyState, Notice, PageHeader, SkeletonBlock, WeekdayChip } from "@/components/ui/primitives";
 import { REGIONS, REGION_KEYS, SOURCE_COMPLETE_FROM_YEAR, SPARSE_SOURCE_NOTE, parseRegionKey } from "@/domain/coverage";
 import { formatSeason, parseSeasonId, seasonId, seasonOrdinal, shiftSeason } from "@/domain/season";
+import { publishedSeasons } from "@/lib/route-guards";
 import { WEEKDAY_LABELS, formatAnimeMinute } from "@/domain/time";
 import { formatDateShort } from "@/lib/format";
 import { buildHref, flattenParams, single, type RawSearchParams } from "@/lib/search-params";
@@ -37,7 +40,8 @@ export default function SeasonPage({ params, searchParams }: PageProps<"/seasons
   );
 }
 
-async function SeasonContent({ params, searchParams }: { params: Promise<{ season: string }>; searchParams: Promise<RawSearchParams> }) {
+const SeasonContent = queryView(async function SeasonContent({ params, searchParams }: { params: Promise<{ season: string }>; searchParams: Promise<RawSearchParams> }) {
+  await io(); // The last published season depends on the current anime date.
   const season = parseSeasonId((await params).season);
   if (!season) notFound();
   const query = await searchParams;
@@ -52,7 +56,7 @@ async function SeasonContent({ params, searchParams }: { params: Promise<{ seaso
   } catch {
     return <Notice tone="danger" title="新作を読み込めませんでした">時間をおいて再読み込みしてください。</Notice>;
   }
-  const coveredSet = new Set(covered);
+  const coveredSet = new Set(publishedSeasons(covered));
   const neighbours = [
     { season: shiftSeason(season, -1), label: "前のクール" },
     { season: shiftSeason(season, 1), label: "次のクール" }
@@ -135,4 +139,4 @@ async function SeasonContent({ params, searchParams }: { params: Promise<{ seaso
       </p>
     </>
   );
-}
+});

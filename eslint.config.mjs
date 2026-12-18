@@ -8,6 +8,7 @@ export default defineConfig([
   globalIgnores([
     ".next/**",
     "out/**",
+    ".wrangler/**",
     "build/**",
     "coverage/**",
     "playwright-report/**",

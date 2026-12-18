@@ -1,3 +1,4 @@
+import { queryView } from "@/lib/query-view";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { io } from "next/cache";
@@ -9,6 +10,7 @@ import { FilterForm } from "@/components/ui/FilterForm";
 import { EmptyState, Notice, PageHeader, Section, SkeletonBlock, StatGrid, StatTile } from "@/components/ui/primitives";
 import { NETWORKS, NETWORK_KEYS, REGIONS, SOURCE_COMPLETE_FROM_YEAR, SPARSE_SOURCE_NOTE, TRACKED_CHANNELS, channelSlugsFor, parseNetworkKey, parseRegionKey, type RegionKey } from "@/domain/coverage";
 import { currentSeason, formatSeason, parseSeasonId, seasonDateRange, seasonFromOrdinal, seasonId, seasonOrdinal, shiftSeason, type Season } from "@/domain/season";
+import { publishedSeasons } from "@/lib/route-guards";
 import { DELAY_BUCKETS, type CountUnit } from "@/domain/stats";
 import { WEEKDAY_LABELS, formatAnimeMinute } from "@/domain/time";
 import type { ChartSpec } from "@/lib/chart-export";
@@ -65,7 +67,7 @@ function rerunLabel(rerun: RerunMode) {
   return rerun === "exclude" ? "再放送を除く（出典の「再」フラグ＋放送終了から6か月超の推定）" : rerun === "only" ? "再放送のみ" : "再放送を含む";
 }
 
-async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+const StatsContent = queryView(async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const params = await searchParams;
   await io();
   const current = flattenParams(params);
@@ -78,7 +80,9 @@ async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchP
   if (covered.length === 0) {
     return <EmptyState title="集計できるデータがまだありません">データ取得後に表示されます。</EmptyState>;
   }
-  const now = currentSeason();
+  const instant = new Date();
+  const now = currentSeason(instant);
+  const options = publishedSeasons(covered, instant).reverse();
   const latestCovered = seasonFromOrdinal(Math.min(covered.at(-1)!, seasonOrdinal(now)));
   const season: Season = parseSeasonId(single(params, "season")) ?? latestCovered;
   const regionParam = single(params, "region");
@@ -177,9 +181,7 @@ async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchP
             label="クール"
             name="season"
             value={seasonId(season)}
-            options={[...covered]
-              .filter((ordinal) => ordinal <= seasonOrdinal(now) + 1)
-              .reverse()
+            options={options
               .map((ordinal) => ({ value: seasonId(seasonFromOrdinal(ordinal)), label: formatSeasonOrdinal(ordinal) }))}
           />
           <input type="hidden" name="region" value={region === "kanto" ? "" : (region ?? "all")} />
@@ -200,9 +202,8 @@ async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchP
               label="比較するクール"
               name="compare"
               value={compare ? seasonId(compare) : ""}
-              options={[...covered]
-                .filter((ordinal) => ordinal <= seasonOrdinal(now) + 1 && ordinal !== seasonOrdinal(season))
-                .reverse()
+              options={options
+                .filter((ordinal) => ordinal !== seasonOrdinal(season))
                 .map((ordinal) => ({ value: seasonId(seasonFromOrdinal(ordinal)), label: formatSeasonOrdinal(ordinal) }))}
             />
             <SelectField label="時間帯（開始時刻）" name="time" value={band ?? ""} options={TIME_BAND_OPTIONS} />
@@ -572,7 +573,7 @@ async function StatsContent({ searchParams }: { searchParams: Promise<RawSearchP
       </p>
     </div>
   );
-}
+});
 
 type ComparisonRow = { key: string; label: string; value: number; other: number; percent?: boolean };
 

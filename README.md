@@ -21,6 +21,8 @@ Next.js 16 (App Router, Cache Components) · React 19 · TypeScript 6 · Postgre
 
 本番環境: Vercel（Web、アクセス解析は Vercel Web Analytics）· Neon（PostgreSQL）· GitHub Actions（定期データ取得・マイグレーション）。構成と運用手順は [docs/operations.md](docs/operations.md)。
 
+Cloudflare 静的配信への移行用に、復元したローカル PostgreSQL から HTML と分割 JSON を作る経路も用意しています。既定は現行構成です。[実測、費用、切り替えと復旧の手順](docs/static-delivery.md) を参照してください。
+
 ## 開発環境のセットアップ
 
 ```bash
@@ -41,6 +43,7 @@ npm run dev             # http://localhost:3000
 npm run lint && npm run typecheck && npm test && npm run build
 npm run test:db         # DB統合テスト（TEST_DATABASE_URL、DB名に "test" を含むこと）
 npm run build && npm run test:e2e
+npm run test:e2e:static # 同じ記録済み fixtures とローカルテストDBを使用（Wrangler）
 npm run screenshots     # 画面確認（PC/タブレット/スマホ × ライト/ダーク）
 ```
 
