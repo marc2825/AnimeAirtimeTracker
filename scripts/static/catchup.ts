@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 import { local, withDatabase } from "./postgres";
 
-// Invoked only after the scheduled update was committed. A delayed daily event may
+// Invoked only after the scheduled update was published. A delayed daily event may
 // still arrive, so leave a six-hour grace period before doing any extra work.
 const source = new URL(local(process.env.DATABASE_URL));
 const due = await withDatabase(source.href, async client => {

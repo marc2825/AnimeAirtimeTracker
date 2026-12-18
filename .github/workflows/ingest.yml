@@ -86,7 +86,9 @@ jobs:
     if: vars.INGEST_ENABLED == 'true' && vars.STATIC_PIPELINE == 'true' && github.ref == 'refs/heads/main'
     environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    # 45 min ingest + 15 min catch-up + 4 min jitter. Leave 41 min for setup,
+    # restore, two verified checkpoints, backup, generation, rollout and notifications.
+    timeout-minutes: 105
     services:
       postgres:
         image: postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
@@ -206,39 +208,6 @@ jobs:
         if: steps.ingest.outcome == 'success'
         env: *checkpoint
         run: node_modules/.bin/tsx scripts/static/state.ts push
-      - name: Check for a missed daily run after a scheduled update
-        id: catchup
-        if: github.event_name == 'schedule' && github.event.schedule == '23 */6 * * *'
-        run: node_modules/.bin/tsx scripts/static/catchup.ts
-      - name: Confirm the new parent before catch-up
-        if: steps.catchup.outputs.due == 'true'
-        env: *checkpoint
-        run: node_modules/.bin/tsx scripts/static/state.ts resume
-      - name: Catch up a missed daily sync
-        id: recent
-        if: steps.catchup.outputs.due == 'true'
-        timeout-minutes: 15
-        env:
-          SYOBOI_USER_AGENT: ${{ secrets.SYOBOI_USER_AGENT }}
-          SYOBOI_MIN_INTERVAL_MS: "3000"
-          SUBTITLE_BACKFILL_PER_RUN: "0"
-        run: npm run ingest -- recent
-      - name: Check the catch-up dump independently
-        if: steps.recent.outcome == 'success'
-        env: *local_key
-        run: node_modules/.bin/tsx scripts/static/state.ts pack
-      - name: Commit the catch-up
-        if: steps.recent.outcome == 'success'
-        env: *checkpoint
-        run: node_modules/.bin/tsx scripts/static/state.ts push
-      - name: Capture a failed import for investigation only
-        if: failure() && (steps.ingest.outcome == 'failure' || steps.recent.outcome == 'failure')
-        env: *local_key
-        run: node_modules/.bin/tsx scripts/static/state.ts pack
-      - name: Quarantine a failed import
-        if: failure() && (steps.ingest.outcome == 'failure' || steps.recent.outcome == 'failure')
-        env: *checkpoint
-        run: node_modules/.bin/tsx scripts/static/state.ts quarantine
       - name: Load the optional site cache
         env: *checkpoint
         run: node_modules/.bin/tsx scripts/static/state.ts load-site
@@ -259,6 +228,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node_modules/.bin/wrangler deploy --name "$WORKER_NAME"
       - name: Check that the Worker serves this snapshot before saving the site cache
+        id: published
         env:
           SNAPSHOT_BUCKET: ${{ vars.SNAPSHOT_BUCKET }}
         run: node scripts/static/operations.ts published
@@ -266,6 +236,45 @@ jobs:
         if: steps.generate.outputs.changed == 'true'
         env: *checkpoint
         run: node_modules/.bin/tsx scripts/static/state.ts save-site
+      # No generation, deployment or site-cache writes may follow the optional importer.
+      # Only a fully committed catch-up can become input for the next publication.
+      - name: Check for a missed daily run after a scheduled update
+        id: catchup
+        if: github.event_name == 'schedule' && github.event.schedule == '23 */6 * * *'
+        run: node_modules/.bin/tsx scripts/static/catchup.ts
+      - name: Confirm the new parent before catch-up
+        id: resume
+        if: steps.catchup.outputs.due == 'true'
+        env: *checkpoint
+        run: node_modules/.bin/tsx scripts/static/state.ts resume
+      - name: Catch up a missed daily sync
+        id: recent
+        if: steps.catchup.outputs.due == 'true'
+        timeout-minutes: 15
+        env:
+          SYOBOI_USER_AGENT: ${{ secrets.SYOBOI_USER_AGENT }}
+          SYOBOI_MIN_INTERVAL_MS: "3000"
+          SUBTITLE_BACKFILL_PER_RUN: "0"
+        run: npm run ingest -- recent
+      - name: Check the catch-up dump independently
+        id: recent_pack
+        if: steps.recent.outcome == 'success'
+        env: *local_key
+        run: node_modules/.bin/tsx scripts/static/state.ts pack
+      - name: Commit the catch-up
+        id: recent_push
+        if: steps.recent.outcome == 'success'
+        env: *checkpoint
+        run: node_modules/.bin/tsx scripts/static/state.ts push
+      - name: Report a failed catch-up separately from the published update
+        if: >-
+          failure() && steps.published.outcome == 'success' &&
+          (steps.catchup.outcome == 'failure' || steps.resume.outcome == 'failure' ||
+          steps.recent.outcome == 'failure' || steps.recent_pack.outcome == 'failure' ||
+          steps.recent_push.outcome == 'failure')
+        run: |
+          echo "::error::Update published. Daily catch-up failed. The next scheduled update checks again."
+          echo "Update published successfully. Daily catch-up failed." >> "$GITHUB_STEP_SUMMARY"
       - name: Alert if either monthly recovery path failed
         if: >-
           !cancelled() && (steps.retained.outcome == 'failure' || steps.monthly.outcome == 'failure' ||
@@ -281,3 +290,12 @@ jobs:
           RESULT: ${{ job.status }}
           HEARTBEAT_URL: ${{ secrets.INGEST_HEARTBEAT_URL }}
         run: node scripts/static/operations.ts heartbeat
+      - name: Capture a failed import for investigation only
+        id: failed_pack
+        if: failure() && (steps.ingest.outcome == 'failure' || steps.recent.outcome == 'failure')
+        env: *local_key
+        run: node_modules/.bin/tsx scripts/static/state.ts pack
+      - name: Quarantine a failed import
+        if: failure() && steps.failed_pack.outcome == 'success'
+        env: *checkpoint
+        run: node_modules/.bin/tsx scripts/static/state.ts quarantine

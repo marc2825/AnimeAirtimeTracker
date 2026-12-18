@@ -25,10 +25,13 @@ describe("checkpoint safeguards", () => {
     expect(() => advance(previous, next, "current")).not.toThrow();
   });
 
-  it("limits generation count, age and projected usage including the failed prefix", () => {
+  it("warns about generation count and limits age and projected usage including the failed prefix", () => {
     const item = { Key: "history/a", LastModified: new Date().toISOString(), Size: 10 };
     expect(budget([item], 20)).toMatchObject({ projectedBytes: 30, history: 1 });
-    expect(() => budget(Array(48).fill(item), 0)).toThrow("limit");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(budget(Array(48).fill(item), 0).history).toBe(48);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("generation count"));
+    warn.mockRestore();
     expect(() => budget([{ ...item, Key: "failed/x", LastModified: "2000-01-01" }], 0)).toThrow("lifecycle");
     expect(() => budget([item], 9000000000)).toThrow("limit");
   });

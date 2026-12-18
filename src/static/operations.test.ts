@@ -43,7 +43,10 @@ describe("private bucket configuration", () => {
     });
     expect(() => auditListing([current, probe], true, now)).toThrow("monthly");
     expect(() => auditListing([probe], false, now + 94 * 86400000)).toThrow("lifecycle");
-    expect(() => auditListing([...months, { ...probe, size: 128 }], false, now)).toThrow("limit");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(auditListing([...months, { ...probe, size: 128 }], false, now).monthly).toBe(5);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("generation count"));
+    warn.mockRestore();
   });
 });
 

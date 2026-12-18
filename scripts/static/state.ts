@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 import { advance, inspect, type Proof } from "./evidence";
 import { local, postgres, restore, withDatabase } from "./postgres";
-import { get, inventory, put, retain } from "./r2";
+import { get, inventory, put, quarantine, retain, retainMonth } from "./r2";
 import { digest } from "./files";
 
 const folder = resolve(".artifacts/checkpoint");
@@ -146,8 +146,7 @@ async function run(command: string) {
   if (command === "quarantine") {
     const bytes = readFileSync(path("next.bin"));
     decode(bytes);
-    await inventory(bytes.length);
-    return retain("failed/" + digest(bytes) + ".bin", bytes);
+    return quarantine(bytes);
   }
   if (command === "push") {
     const base = prior();
@@ -169,10 +168,8 @@ async function run(command: string) {
     return;
   }
   if (command === "retain-month") {
-    const bytes = (await get(liveKey))!.bytes;
-    decode(bytes);
-    await inventory(bytes.length);
-    return retain("monthly/" + new Date().toISOString().slice(0, 7) + ".bin", bytes, true);
+    // Use the exact snapshot validated by pull, and only read it if this month is missing.
+    return retainMonth("monthly/" + new Date().toISOString().slice(0, 7) + ".bin", () => prior().bytes);
   }
   throw new Error("Unknown checkpoint command");
 }

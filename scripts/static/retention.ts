@@ -1,3 +1,11 @@
+export const FAILURE_LIMIT = 10;
+
+export function checkCapacity(bytes: number) {
+  if (!Number.isSafeInteger(bytes) || bytes > 9_000_000_000) {
+    throw new Error("R2 safety limit reached. Check lifecycle and storage");
+  }
+}
+
 type Item = { Key: string; Size: number; LastModified: string };
 export function budget(items: Item[], extraBytes: number, now = Date.now()) {
   let bytes = extraBytes;
@@ -15,8 +23,12 @@ export function budget(items: Item[], extraBytes: number, now = Date.now()) {
     const age = (now - Date.parse(item.LastModified)) / 86400000;
     if (!Number.isFinite(age) || age > (group === "monthly" ? 93 : 10)) throw new Error("Check R2 lifecycle: expired objects");
   }
-  if (!Number.isSafeInteger(bytes) || bytes > 9_000_000_000 || counts.history >= 48 || counts.failed >= 10 || counts.monthly >= 5) {
-    throw new Error("R2 safety limit reached. Check lifecycle, storage and generation count");
+  checkCapacity(bytes);
+  if (counts.history >= 48 || counts.monthly >= 5) {
+    console.warn("::warning::High R2 generation count. Check retention rules and manual runs.");
+  }
+  if (counts.failed >= FAILURE_LIMIT) {
+    console.warn(`::warning::R2 failed/ contains ${counts.failed} snapshots. Further quarantine uploads are paused.`);
   }
   return { ...counts, projectedBytes: bytes };
 }
